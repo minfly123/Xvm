@@ -10,6 +10,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.ComponentActivity
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,13 +71,41 @@ private fun XvmApp() {
     var showSessionMenu by remember { mutableStateOf(false) }
     var desktopUrl by remember(active?.id) { mutableStateOf(active?.let { prefs.getString("desktop_${it.id}", "") } ?: "") }
     var githubUser by remember { mutableStateOf(prefs.getString("github_user", null)) }
-    var deviceCode by remember { mutableStateOf<DeviceCode?>(null) }
-    var authBusy by remember { mutableStateOf(false) }
+    var deviceCode by remember { mutableStateOf(TokenVault.pending(context)) }
+    var authBusy by remember { mutableStateOf(deviceCode != null) }
     var createBusy by remember { mutableStateOf(false) }
     var autoConnectBusy by remember { mutableStateOf(false) }
     var autoConnectMessage by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(deviceCode?.deviceCode) {
+        val code = deviceCode ?: return@LaunchedEffect
+        authBusy = true
+        statusMessage = "Menunggu persetujuan GitHub otomatis…"
+        runCatching {
+            val pair = GitHubAuth.pollForToken(code)
+            val identity = GitHubAuth.identity(pair.first)
+            TokenVault.save(context, pair.first, pair.second)
+            TokenVault.clearPending(context)
+            identity
+        }.onSuccess {
+            githubUser = it.login
+            prefs.edit().putString("github_user", it.login).apply()
+            deviceCode = null
+            statusMessage = "Login berhasil."
+        }.onFailure { error ->
+            val message = error.message ?: "Login gagal. Silakan coba lagi."
+            statusMessage = message
+            if (message.contains("kedaluwarsa", ignoreCase = true) ||
+                message.contains("ditolak", ignoreCase = true) ||
+                message.contains("Waktu login habis", ignoreCase = true)) {
+                TokenVault.clearPending(context)
+                deviceCode = null
+            }
+        }
+        authBusy = false
+    }
 
     DisposableEffect(page, active?.id) {
         val activity = context as? Activity
@@ -154,25 +183,9 @@ private fun XvmApp() {
                             statusMessage = "Menyiapkan kode login…"
                             runCatching { GitHubAuth.requestDeviceCode() }
                                 .onSuccess { code ->
+                                    TokenVault.savePending(context, code)
                                     deviceCode = code
-                                    statusMessage = "Menunggu persetujuan GitHub otomatis…"
-                                    scope.launch {
-                                        runCatching {
-                                            val pair = GitHubAuth.pollForToken(code)
-                                            val identity = GitHubAuth.identity(pair.first)
-                                            TokenVault.save(context, pair.first, pair.second)
-                                            identity
-                                        }.onSuccess {
-                                            githubUser = it.login
-                                            prefs.edit().putString("github_user", it.login).apply()
-                                            deviceCode = null
-                                            statusMessage = "Login berhasil."
-                                        }.onFailure {
-                                            statusMessage = it.message ?: "Login gagal. Silakan mulai lagi."
-                                            deviceCode = null
-                                        }
-                                        authBusy = false
-                                    }
+                                    statusMessage = "Kode siap. Selesaikan verifikasi di jendela GitHub."
                                 }
                                 .onFailure {
                                     statusMessage = it.message ?: "Login gagal"
@@ -199,7 +212,16 @@ private fun XvmApp() {
             confirmButton = {
                 TextButton(onClick = {
                     val url = deviceCode?.verificationUri
-                    if (url != null) context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    if (url != null) {
+                        runCatching {
+                            CustomTabsIntent.Builder()
+                                .setShowTitle(true)
+                                .build()
+                                .launchUrl(context, Uri.parse(url))
+                        }.onFailure {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }
+                    }
                 }) { Text("Buka GitHub", color = Accent) }
             },
             dismissButton = { TextButton(onClick = { if (!authBusy) deviceCode = null }) { Text("Tutup", color = Muted) } }
