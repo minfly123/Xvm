@@ -28,7 +28,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private val Bg = Color(0xFF080D18)
-private val Surface = Color(0xFF111A2B)
+private val SurfaceColor = Color(0xFF111A2B)
 private val Surface2 = Color(0xFF18243A)
 private val Accent = Color(0xFF6C8CFF)
 private val Muted = Color(0xFF91A0B8)
@@ -83,7 +83,7 @@ private fun XvmApp() {
         colorScheme = darkColorScheme(
             primary = Accent,
             background = Bg,
-            surface = Surface,
+            surface = SurfaceColor,
             onBackground = White,
             onSurface = White
         )
@@ -176,7 +176,7 @@ private fun HomePage(
         Spacer(Modifier.height(22.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(18.dp)).padding(16.dp),
+            modifier = Modifier.fillMaxWidth().background(SurfaceColor, RoundedCornerShape(18.dp)).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(Icons.Default.CloudQueue, contentDescription = null, tint = Accent, modifier = Modifier.size(26.dp))
@@ -202,7 +202,7 @@ private fun HomePage(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Box(Modifier.size(76.dp).background(Surface, CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(76.dp).background(SurfaceColor, CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.DesktopWindows, contentDescription = null, tint = Muted, modifier = Modifier.size(34.dp))
                 }
                 Spacer(Modifier.height(16.dp))
@@ -237,7 +237,7 @@ private fun HomePage(
 @Composable
 private fun SessionCard(session: VmSession, onClick: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(18.dp))
+        modifier = Modifier.fillMaxWidth().background(SurfaceColor, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick).padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -268,7 +268,7 @@ private fun AddSessionDialog(onDismiss: () -> Unit, onCreate: (Platform, String)
                 Platform.values().forEach { platform ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                            .background(if (selected == platform) Color(0xFF26385A) else Surface, RoundedCornerShape(12.dp))
+                            .background(if (selected == platform) Color(0xFF26385A) else SurfaceColor, RoundedCornerShape(12.dp))
                             .clickable { selected = platform }.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -332,7 +332,7 @@ private fun RemotePlaceholder(session: VmSession?, onBack: () -> Unit, onMenu: (
                 }
             }
         }
-        Surface(
+        SurfaceColor(
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 3.dp).size(42.dp).clickable(onClick = onMenu),
             shape = CircleShape,
             color = Danger,
