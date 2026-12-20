@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 private val Bg = Color(0xFF080D18)
 private val SurfaceColor = Color(0xFF111A2B)
@@ -76,6 +77,8 @@ private fun XvmApp() {
     var createBusy by remember { mutableStateOf(false) }
     var autoConnectBusy by remember { mutableStateOf(false) }
     var autoConnectMessage by remember { mutableStateOf("") }
+    var readiness by remember { mutableStateOf(listOf(false, false, false)) }
+    var deleteBusy by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
@@ -150,6 +153,7 @@ private fun XvmApp() {
                     onConnect = { page = "viewer" },
                     autoConnectBusy = autoConnectBusy,
                     autoConnectMessage = autoConnectMessage,
+                    readiness = readiness,
                     onAutoConnect = {
                         val token = TokenVault.access(context)
                         val codeName = active?.codespaceName.orEmpty()
@@ -157,16 +161,37 @@ private fun XvmApp() {
                         else if (codeName.isBlank()) autoConnectMessage = "Nama Codespace tidak ditemukan. Buat sesi baru."
                         else if (!autoConnectBusy) {
                             autoConnectBusy = true
-                            autoConnectMessage = "Mencari alamat desktop secara otomatis…"
+                            autoConnectMessage = "Memeriksa akun dan kondisi Codespace…"
+                            readiness = listOf(true, false, false)
                             scope.launch {
-                                runCatching { GitHubAuth.codespacePortUrl(token, codeName) }
-                                    .onSuccess { found ->
-                                        desktopUrl = found
-                                        active?.let { item -> prefs.edit().putString("desktop_" + item.id, found).apply() }
-                                        autoConnectMessage = "Alamat desktop ditemukan. Periksa kesiapan Codespace, lalu tekan Hubungkan Desktop untuk masuk."
+                                try {
+                                    var state = GitHubAuth.codespaceState(token, codeName)
+                                    if (state.equals("Shutdown", true) || state.equals("Stopped", true)) {
+                                        autoConnectMessage = "Codespace sedang dinyalakan…"
+                                        GitHubAuth.startCodespace(token, codeName)
                                     }
-                                    .onFailure { autoConnectMessage = it.message ?: "Gagal menemukan desktop." }
-                                autoConnectBusy = false
+                                    var attempts = 0
+                                    while (!state.equals("Available", true) && attempts < 30) {
+                                        delay(4000)
+                                        state = GitHubAuth.codespaceState(token, codeName)
+                                        attempts++
+                                        autoConnectMessage = "Status Codespace: $state — pemeriksaan otomatis berjalan…"
+                                    }
+                                    if (!state.equals("Available", true)) {
+                                        throw IllegalStateException("Codespace belum aktif (status: $state). Coba periksa lagi sebentar.")
+                                    }
+                                    readiness = listOf(true, true, false)
+                                    autoConnectMessage = "Codespace aktif. Menyiapkan alamat desktop…"
+                                    val found = GitHubAuth.codespacePortUrl(token, codeName)
+                                    desktopUrl = found
+                                    active?.let { item -> prefs.edit().putString("desktop_" + item.id, found).apply() }
+                                    readiness = listOf(true, true, true)
+                                    autoConnectMessage = "Semua pemeriksaan dasar selesai. Tekan Hubungkan Desktop untuk menguji koneksi noVNC."
+                                } catch (error: Exception) {
+                                    autoConnectMessage = error.message ?: "Pemeriksaan kesiapan gagal."
+                                } finally {
+                                    autoConnectBusy = false
+                                }
                             }
                         }
                     }
@@ -255,20 +280,43 @@ private fun XvmApp() {
 
     if (showSessionMenu) {
         AlertDialog(
-            onDismissRequest = { showSessionMenu = false },
+            onDismissRequest = { if (!deleteBusy) showSessionMenu = false },
             containerColor = Surface2,
-            title = { Text("Menu sesi", color = White, fontWeight = FontWeight.Bold) },
-            text = { Text("Sesi ini masih berupa profil lokal. Koneksi server VM belum dikonfigurasi.", color = Muted) },
+            title = { Text("Hapus sesi dan Codespace?", color = White, fontWeight = FontWeight.Bold) },
+            text = { Text("Xvm akan menghapus sesi dari aplikasi dan mengirim perintah penghapusan Codespace terkait di akun GitHub. Tindakan ini tidak dapat dibatalkan.", color = Muted) },
             confirmButton = {
-                TextButton(onClick = {
-                    active?.let { item -> persist(sessions.filterNot { it.id == item.id }) }
-                    active = null
-                    page = "home"
-                    showSessionMenu = false
-                }) { Text("Hapus sesi", color = Danger) }
+                TextButton(enabled = !deleteBusy, onClick = {
+                    val item = active
+                    val token = TokenVault.access(context)
+                    if (item == null) {
+                        showSessionMenu = false
+                    } else if (item.codespaceName.isNotBlank() && token.isNullOrBlank()) {
+                        statusMessage = "Login GitHub kembali sebelum menghapus Codespace."
+                        showSessionMenu = false
+                    } else if (!deleteBusy) {
+                        deleteBusy = true
+                        scope.launch {
+                            try {
+                                if (item.codespaceName.isNotBlank()) {
+                                    GitHubAuth.deleteCodespace(token!!, item.codespaceName)
+                                }
+                                persist(sessions.filterNot { it.id == item.id })
+                                prefs.edit().remove("desktop_" + item.id).apply()
+                                active = null
+                                page = "home"
+                                statusMessage = "Sesi dan Codespace berhasil dihapus."
+                                showSessionMenu = false
+                            } catch (error: Exception) {
+                                statusMessage = "Gagal menghapus Codespace: ${error.message}"
+                            } finally {
+                                deleteBusy = false
+                            }
+                        }
+                    }
+                }) { Text(if (deleteBusy) "Menghapus…" else "Hapus semuanya", color = Danger) }
             },
             dismissButton = {
-                TextButton(onClick = { showSessionMenu = false }) { Text("Tutup") }
+                TextButton(enabled = !deleteBusy, onClick = { showSessionMenu = false }) { Text("Batal", color = Muted) }
             }
         )
     }
@@ -466,6 +514,7 @@ private fun RemotePlaceholder(
     onConnect: () -> Unit,
     autoConnectBusy: Boolean,
     autoConnectMessage: String,
+    readiness: List<Boolean>,
     onAutoConnect: () -> Unit
 ) {
     val context = LocalContext.current
@@ -488,6 +537,25 @@ private fun RemotePlaceholder(
         GuideStep("1", "Hubungkan otomatis", "Xvm akan mencari alamat desktop dari akun GitHub kamu.")
         GuideStep("2", "Tunggu sebentar", "Jika desktop belum siap, tunggu beberapa saat lalu tekan tombol lagi.")
         GuideStep("3", "Selesai", "Xvm akan membuka desktop dalam layar penuh.")
+        Spacer(Modifier.height(10.dp))
+        Column(Modifier.fillMaxWidth().background(SurfaceColor, RoundedCornerShape(14.dp)).padding(12.dp)) {
+            Text("Pemeriksaan langsung", color = White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            Spacer(Modifier.height(6.dp))
+            listOf("Akun GitHub terhubung", "Codespace berstatus aktif", "Alamat desktop berhasil disiapkan").forEachIndexed { index, label ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
+                    Checkbox(
+                        checked = readiness.getOrElse(index) { false },
+                        onCheckedChange = null,
+                        enabled = false,
+                        colors = CheckboxDefaults.colors(checkedColor = Color(0xFF38C98A), uncheckedColor = Muted, disabledCheckedColor = Color(0xFF38C98A), disabledUncheckedColor = Muted)
+                    )
+                    Text(label, color = if (readiness.getOrElse(index) { false }) White else Muted, fontSize = 12.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text(if (readiness.getOrElse(index) { false }) "Siap" else "Menunggu", color = if (readiness.getOrElse(index) { false }) Color(0xFF38C98A) else Muted, fontSize = 10.sp)
+                }
+            }
+            Text("Status diperbarui selama pemeriksaan. Koneksi noVNC tetap diuji saat desktop dibuka.", color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
+        }
         Spacer(Modifier.height(12.dp))
         Button(
             onClick = onAutoConnect,
