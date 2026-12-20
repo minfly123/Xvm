@@ -545,7 +545,7 @@ private fun RemotePlaceholder(
         Text("Ikuti langkah berikut. Halaman ini tetap portrait agar mudah digunakan.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
         Spacer(Modifier.height(12.dp))
         GuideStep("1", "Hubungkan otomatis", "Xvm akan mencari alamat desktop dari akun GitHub kamu.")
-        GuideStep("2", "Tunggu sebentar", "Jika desktop belum siap, tunggu beberapa saat lalu tekan tombol lagi.")
+        GuideStep("2", "Tunggu pemeriksaan", "Xvm akan menunggu proses persiapan otomatis. Jangan tekan ulang selama pemeriksaan berlangsung.")
         GuideStep("3", "Selesai", "Xvm akan membuka desktop dalam layar penuh.")
         Spacer(Modifier.height(10.dp))
         Column(Modifier.fillMaxWidth().background(SurfaceColor, RoundedCornerShape(14.dp)).padding(12.dp)) {
@@ -567,8 +567,9 @@ private fun RemotePlaceholder(
             Text("Centang ketiga berarti alamat desktop siap. Akses port Private dan koneksi VNC akan diverifikasi langsung di viewer agar sesi login GitHub bisa digunakan.", color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
         }
         Spacer(Modifier.height(12.dp))
+        val desktopAddressReady = readiness.size >= 3 && readiness.all { it }
         Button(
-            onClick = onAutoConnect,
+            onClick = { if (desktopAddressReady) onConnect() else onAutoConnect() },
             enabled = !autoConnectBusy,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Accent),
@@ -577,7 +578,7 @@ private fun RemotePlaceholder(
             if (autoConnectBusy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
             else Icon(Icons.Default.Bolt, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text(if (autoConnectBusy) "Mencari desktop…" else "Hubungkan Otomatis", fontWeight = FontWeight.Bold)
+            Text(if (autoConnectBusy) "Mencari desktop…" else if (desktopAddressReady) "Hubungkan Desktop" else if (autoConnectMessage.startsWith("Pemeriksaan berhenti:")) "Coba Lagi" else "Hubungkan Otomatis", fontWeight = FontWeight.Bold)
         }
         if (autoConnectMessage.isNotBlank()) Text(autoConnectMessage, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
         Text("Penting: biarkan port tetap Private. Jangan ubah menjadi Public.", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
