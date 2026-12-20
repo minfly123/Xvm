@@ -4,11 +4,13 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV DISPLAY=:0
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
     dbus-x11 \
     novnc \
     python3-websockify \
     xfce4 \
     xfce4-terminal \
+    x11-utils \
     x11vnc \
     xvfb \
     && apt-get clean \
