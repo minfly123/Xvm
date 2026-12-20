@@ -606,6 +606,12 @@ private fun RemoteDesktopViewer(url: String, onBack: () -> Unit) {
                     settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    val returnUrl = Uri.parse(url).buildUpon()
+                        .appendQueryParameter("logging", "debug")
+                        .appendQueryParameter("reconnect", "1")
+                        .appendQueryParameter("reconnect_delay", "2000")
+                        .build()
+                        .toString()
                     webChromeClient = object : WebChromeClient() {
                         override fun onConsoleMessage(message: ConsoleMessage): Boolean {
                             val line = "JS ${message.messageLevel()}: ${message.message()}"
@@ -660,12 +666,6 @@ private fun RemoteDesktopViewer(url: String, onBack: () -> Unit) {
                     // The app's OAuth Device Flow token is separate from WebView cookies,
                     // and Custom Tabs/Chrome cookies are not shared with this WebView.
                     // Start the sign-in flow inside this WebView and return to the private port.
-                    val returnUrl = Uri.parse(url).buildUpon()
-                        .appendQueryParameter("logging", "debug")
-                        .appendQueryParameter("reconnect", "1")
-                        .appendQueryParameter("reconnect_delay", "2000")
-                        .build()
-                        .toString()
                     val loginUrl = Uri.Builder()
                         .scheme("https")
                         .authority("github.com")
