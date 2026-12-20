@@ -8,6 +8,7 @@ import android.content.Intent
 import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.CookieManager
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
@@ -161,13 +162,15 @@ private fun XvmApp() {
                         else if (codeName.isBlank()) autoConnectMessage = "Nama Codespace tidak ditemukan. Buat sesi baru."
                         else if (!autoConnectBusy) {
                             autoConnectBusy = true
-                            autoConnectMessage = "Memeriksa akun dan kondisi Codespace…"
-                            readiness = listOf(true, false, false)
+                            readiness = listOf(false, false, false)
+                            autoConnectMessage = "1/3 · Memverifikasi akses GitHub…"
                             scope.launch {
                                 try {
-                                    var state = GitHubAuth.codespaceState(token, codeName)
+                                    val stateResult = GitHubAuth.codespaceState(token, codeName)
+                                    readiness = listOf(true, false, false)
+                                    var state = stateResult
                                     if (state.equals("Shutdown", true) || state.equals("Stopped", true)) {
-                                        autoConnectMessage = "Codespace sedang dinyalakan…"
+                                        autoConnectMessage = "2/3 · Codespace sedang dinyalakan…"
                                         GitHubAuth.startCodespace(token, codeName)
                                     }
                                     var attempts = 0
@@ -175,20 +178,23 @@ private fun XvmApp() {
                                         delay(4000)
                                         state = GitHubAuth.codespaceState(token, codeName)
                                         attempts++
-                                        autoConnectMessage = "Status Codespace: $state — pemeriksaan otomatis berjalan…"
+                                        autoConnectMessage = "2/3 · Status Codespace: $state (percobaan $attempts/30)"
                                     }
                                     if (!state.equals("Available", true)) {
-                                        throw IllegalStateException("Codespace belum aktif (status: $state). Coba periksa lagi sebentar.")
+                                        throw IllegalStateException("Codespace belum aktif (status: $state). Pemeriksaan dihentikan setelah 2 menit.")
                                     }
                                     readiness = listOf(true, true, false)
-                                    autoConnectMessage = "Codespace aktif. Menyiapkan alamat desktop…"
+                                    autoConnectMessage = "3/3 · Menguji halaman noVNC melalui alamat desktop…"
                                     val found = GitHubAuth.codespacePortUrl(token, codeName)
+                                    val cookie = CookieManager.getInstance().getCookie(found)
+                                    val probe = GitHubAuth.probeNoVnc(found, cookie)
                                     desktopUrl = found
                                     active?.let { item -> prefs.edit().putString("desktop_" + item.id, found).apply() }
                                     readiness = listOf(true, true, true)
-                                    autoConnectMessage = "Semua pemeriksaan dasar selesai. Tekan Hubungkan Desktop untuk menguji koneksi noVNC."
+                                    autoConnectMessage = "Siap diperiksa: GitHub aktif · Codespace aktif · $probe. Tekan Hubungkan Desktop untuk mencoba koneksi VNC."
                                 } catch (error: Exception) {
-                                    autoConnectMessage = error.message ?: "Pemeriksaan kesiapan gagal."
+                                    readiness = readiness.mapIndexed { index, value -> if (index == 2) false else value }
+                                    autoConnectMessage = "Pemeriksaan berhenti: " + (error.message ?: "Kesalahan tidak diketahui.")
                                 } finally {
                                     autoConnectBusy = false
                                 }
@@ -541,7 +547,7 @@ private fun RemotePlaceholder(
         Column(Modifier.fillMaxWidth().background(SurfaceColor, RoundedCornerShape(14.dp)).padding(12.dp)) {
             Text("Pemeriksaan langsung", color = White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Spacer(Modifier.height(6.dp))
-            listOf("Akun GitHub terhubung", "Codespace berstatus aktif", "Alamat desktop berhasil disiapkan").forEachIndexed { index, label ->
+            listOf("Akses API GitHub terverifikasi", "Codespace berstatus aktif", "Halaman noVNC berhasil diakses").forEachIndexed { index, label ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
                     Checkbox(
                         checked = readiness.getOrElse(index) { false },
@@ -554,7 +560,7 @@ private fun RemotePlaceholder(
                     Text(if (readiness.getOrElse(index) { false }) "Siap" else "Menunggu", color = if (readiness.getOrElse(index) { false }) Color(0xFF38C98A) else Muted, fontSize = 10.sp)
                 }
             }
-            Text("Status diperbarui selama pemeriksaan. Koneksi noVNC tetap diuji saat desktop dibuka.", color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
+            Text("Centang ketiga hanya muncul setelah halaman noVNC benar-benar merespons. Koneksi VNC tetap dikonfirmasi oleh viewer.", color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
         }
         Spacer(Modifier.height(12.dp))
         Button(
