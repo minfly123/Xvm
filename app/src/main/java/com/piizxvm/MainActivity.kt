@@ -642,12 +642,24 @@ private fun RemoteDesktopViewer(url: String, onBack: () -> Unit) {
                             }
                         }
                     }
-                    val debugUrl = Uri.parse(url).buildUpon()
+                    // Codespaces Private ports are authorized by GitHub browser cookies.
+                    // The app's OAuth Device Flow token is separate from WebView cookies,
+                    // and Custom Tabs/Chrome cookies are not shared with this WebView.
+                    // Start the sign-in flow inside this WebView and return to the private port.
+                    val returnUrl = Uri.parse(url).buildUpon()
                         .appendQueryParameter("logging", "debug")
                         .appendQueryParameter("reconnect", "1")
                         .appendQueryParameter("reconnect_delay", "2000")
                         .build()
-                    loadUrl(debugUrl.toString())
+                        .toString()
+                    val loginUrl = Uri.Builder()
+                        .scheme("https")
+                        .authority("github.com")
+                        .appendPath("login")
+                        .appendQueryParameter("return_to", returnUrl)
+                        .build()
+                        .toString()
+                    loadUrl(loginUrl)
                 }
             }
         )
