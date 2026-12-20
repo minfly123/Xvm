@@ -72,6 +72,8 @@ private fun XvmApp() {
     var deviceCode by remember { mutableStateOf<DeviceCode?>(null) }
     var authBusy by remember { mutableStateOf(false) }
     var createBusy by remember { mutableStateOf(false) }
+    var autoConnectBusy by remember { mutableStateOf(false) }
+    var autoConnectMessage by remember { mutableStateOf("") }
     var statusMessage by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
@@ -115,7 +117,30 @@ private fun XvmApp() {
                     onUrlChange = { desktopUrl = it; active?.let { item -> prefs.edit().putString("desktop_${item.id}", it).apply() } },
                     onBack = { active = null; page = "home" },
                     onMenu = { showSessionMenu = true },
-                    onConnect = { page = "viewer" }
+                    onConnect = { page = "viewer" },
+                    autoConnectBusy = autoConnectBusy,
+                    autoConnectMessage = autoConnectMessage,
+                    onAutoConnect = {
+                        val token = TokenVault.access(context)
+                        val codeName = active?.codespaceName.orEmpty()
+                        if (token.isNullOrBlank()) autoConnectMessage = "Login GitHub kembali untuk menghubungkan desktop."
+                        else if (codeName.isBlank()) autoConnectMessage = "Nama Codespace tidak ditemukan. Buat sesi baru."
+                        else if (!autoConnectBusy) {
+                            autoConnectBusy = true
+                            autoConnectMessage = "Mencari alamat desktop secara otomatis…"
+                            scope.launch {
+                                runCatching { GitHubAuth.codespacePortUrl(token, codeName) }
+                                    .onSuccess { found ->
+                                        desktopUrl = found
+                                        active?.let { item -> prefs.edit().putString("desktop_" + item.id, found).apply() }
+                                        autoConnectMessage = "Desktop ditemukan. Menghubungkan…"
+                                        page = "viewer"
+                                    }
+                                    .onFailure { autoConnectMessage = it.message ?: "Gagal menemukan desktop." }
+                                autoConnectBusy = false
+                            }
+                        }
+                    }
                 )
                 "viewer" -> RemoteDesktopViewer(url = desktopUrl, onBack = { page = "remote" })
                 else -> HomePage(
@@ -197,8 +222,6 @@ private fun HomePage(
     githubUser: String?,
     statusMessage: String,
     onLogin: () -> Unit,
-    onOpenLogin: () -> Unit,
-    onConfirmLogin: () -> Unit,
     onLogout: () -> Unit,
     onAdd: () -> Unit,
     onAbout: () -> Unit,
@@ -378,7 +401,10 @@ private fun RemotePlaceholder(
     onUrlChange: (String) -> Unit,
     onBack: () -> Unit,
     onMenu: () -> Unit,
-    onConnect: () -> Unit
+    onConnect: () -> Unit,
+    autoConnectBusy: Boolean,
+    autoConnectMessage: String,
+    onAutoConnect: () -> Unit
 ) {
     val context = LocalContext.current
     var error by remember { mutableStateOf("") }
@@ -397,10 +423,23 @@ private fun RemotePlaceholder(
         Text("Hubungkan desktop", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Text("Ikuti langkah berikut. Halaman ini tetap portrait agar mudah digunakan.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
         Spacer(Modifier.height(12.dp))
-        GuideStep("1", "Buka Codespace", "Tekan tombol di bawah. Tunggu sampai Codespace selesai disiapkan.")
-        GuideStep("2", "Buka tab Ports", "Cari port 6080 dengan nama Xvm Linux Desktop. Pastikan statusnya Private.")
-        GuideStep("3", "Salin alamat", "Salin alamat HTTPS port 6080, lalu tempel ke kolom ini.")
+        GuideStep("1", "Hubungkan otomatis", "Xvm akan mencari alamat desktop dari akun GitHub kamu.")
+        GuideStep("2", "Tunggu sebentar", "Jika desktop belum siap, tunggu beberapa saat lalu tekan tombol lagi.")
+        GuideStep("3", "Selesai", "Xvm akan membuka desktop dalam layar penuh.")
         Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = onAutoConnect,
+            enabled = !autoConnectBusy,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            if (autoConnectBusy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+            else Icon(Icons.Default.Bolt, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text(if (autoConnectBusy) "Mencari desktop…" else "Hubungkan Otomatis", fontWeight = FontWeight.Bold)
+        }
+        if (autoConnectMessage.isNotBlank()) Text(autoConnectMessage, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
         OutlinedButton(
             onClick = {
                 val target = session?.webUrl?.takeIf { it.startsWith("https://") } ?: "https://github.com/codespaces"
