@@ -649,22 +649,11 @@ private fun RemoteDesktopViewer(url: String, onBack: () -> Unit) {
                         .build()
                     loadUrl(debugUrl.toString())
                 }
-            },
-            update = { webView ->
-                val base = Uri.parse(url)
-                val current = Uri.parse(webView.url ?: "")
-                if (current.host != base.host || current.path != base.path) {
-                    val debugUrl = base.buildUpon()
-                        .appendQueryParameter("logging", "debug")
-                        .appendQueryParameter("reconnect", "1")
-                        .appendQueryParameter("reconnect_delay", "2000")
-                        .build()
-                    webView.loadUrl(debugUrl.toString())
-                }
             }
         )
-        if (failed || diagnostic.contains("websocket", true) || diagnostic.contains("connect", true) ||
-            diagnostic.contains("HTTP ", true) || diagnostic.contains("failed", true)) {
+        if (failed || diagnostic.contains("websocket", true) || diagnostic.contains("error", true) ||
+            diagnostic.contains("HTTP 4", true) || diagnostic.contains("HTTP 5", true) ||
+            diagnostic.contains("failed", true)) {
             Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .background(Color(0xEE111A2B)).padding(12.dp)
