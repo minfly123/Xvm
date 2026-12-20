@@ -3,6 +3,8 @@ package com.piizxvm
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.os.Bundle
+import android.net.Uri
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -60,6 +62,7 @@ private fun XvmApp() {
     var page by remember { mutableStateOf("home") }
     var active by remember { mutableStateOf<VmSession?>(null) }
     var showSessionMenu by remember { mutableStateOf(false) }
+    var desktopUrl by remember(active?.id) { mutableStateOf(active?.let { prefs.getString("desktop_${it.id}", "") } ?: "") }
 
     DisposableEffect(page, active?.id) {
         val activity = context as? Activity
@@ -93,6 +96,8 @@ private fun XvmApp() {
                 "about" -> AboutPage(onBack = { page = "home" })
                 "remote" -> RemotePlaceholder(
                     session = active,
+                    desktopUrl = desktopUrl,
+                    onUrlChange = { desktopUrl = it; active?.let { item -> prefs.edit().putString("desktop_${item.id}", it).apply() } },
                     onBack = { active = null; page = "home" },
                     onMenu = { showSessionMenu = true }
                 )
