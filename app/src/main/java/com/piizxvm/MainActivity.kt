@@ -332,7 +332,7 @@ private fun RemotePlaceholder(session: VmSession?, onBack: () -> Unit, onMenu: (
                 }
             }
         }
-        SurfaceColor(
+        Surface(
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 3.dp).size(42.dp).clickable(onClick = onMenu),
             shape = CircleShape,
             color = Danger,
