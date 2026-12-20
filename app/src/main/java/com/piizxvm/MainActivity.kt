@@ -440,52 +440,6 @@ private fun RemotePlaceholder(
             Text(if (autoConnectBusy) "Mencari desktop…" else "Hubungkan Otomatis", fontWeight = FontWeight.Bold)
         }
         if (autoConnectMessage.isNotBlank()) Text(autoConnectMessage, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
-        OutlinedButton(
-            onClick = {
-                val target = session?.webUrl?.takeIf { it.startsWith("https://") } ?: "https://github.com/codespaces"
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(Icons.Default.Cloud, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Buka halaman Codespace")
-        }
-        Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = desktopUrl,
-            onValueChange = { onUrlChange(it); error = "" },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Tempel URL desktop di sini") },
-            placeholder = { Text("https://....app.github.dev") },
-            singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = White, unfocusedTextColor = White,
-                focusedBorderColor = Accent, unfocusedBorderColor = Muted,
-                focusedLabelColor = Accent, unfocusedLabelColor = Muted
-            )
-        )
-        if (error.isNotBlank()) Text(error, color = Danger, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
-        Spacer(Modifier.height(12.dp))
-        Button(
-            onClick = {
-                val uri = runCatching { Uri.parse(desktopUrl.trim()) }.getOrNull()
-                val host = uri?.host.orEmpty()
-                if (uri?.scheme != "https" || !host.endsWith(".app.github.dev")) {
-                    error = "URL belum benar. Salin URL HTTPS dari port 6080 di tab Ports."
-                } else {
-                    onConnect()
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Accent),
-            shape = RoundedCornerShape(14.dp)
-        ) {
-            Icon(Icons.Default.DesktopWindows, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Hubungkan Desktop", fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(10.dp))
         Text("Penting: biarkan port tetap Private. Jangan ubah menjadi Public.", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
     }
 }
