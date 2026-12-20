@@ -8,6 +8,11 @@ import android.content.Intent
 import android.view.View
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import android.webkit.ConsoleMessage
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
 import android.webkit.CookieManager
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.ComponentActivity
@@ -587,6 +592,9 @@ private fun RemotePlaceholder(
 
 @Composable
 private fun RemoteDesktopViewer(url: String, onBack: () -> Unit) {
+    var diagnostic by remember(url) { mutableStateOf("Memuat noVNC…") }
+    var lastConsole by remember(url) { mutableStateOf("") }
+    var failed by remember(url) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
@@ -595,14 +603,79 @@ private fun RemoteDesktopViewer(url: String, onBack: () -> Unit) {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.loadsImagesAutomatically = true
+                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    webViewClient = WebViewClient()
-                    loadUrl(url)
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                            val line = "JS ${message.messageLevel()}: ${message.message()}"
+                            lastConsole = line.take(700)
+                            if (line.contains("websocket", true) || line.contains("connect", true) ||
+                                line.contains("error", true) || line.contains("failed", true)) {
+                                diagnostic = line.take(700)
+                            }
+                            return true
+                        }
+                    }
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageStarted(view: WebView, address: String, favicon: android.graphics.Bitmap?) {
+                            failed = false
+                            diagnostic = "Membuka halaman desktop…"
+                        }
+                        override fun onPageFinished(view: WebView, address: String) {
+                            diagnostic = if (address.contains(".app.github.dev")) {
+                                "Halaman noVNC terbuka. Menunggu koneksi WebSocket ke VNC…"
+                            } else {
+                                "Menunggu autentikasi GitHub…"
+                            }
+                        }
+                        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                            if (request.isForMainFrame) {
+                                failed = true
+                                diagnostic = "HTTP/WebView ${error.errorCode}: ${error.description}"
+                            }
+                        }
+                        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                            if (request.isForMainFrame || request.url.toString().contains("websockify", true)) {
+                                failed = true
+                                diagnostic = "HTTP ${response.statusCode} pada ${request.url.host}${request.url.path}"
+                            }
+                        }
+                    }
+                    val debugUrl = Uri.parse(url).buildUpon()
+                        .appendQueryParameter("logging", "debug")
+                        .appendQueryParameter("reconnect", "1")
+                        .appendQueryParameter("reconnect_delay", "2000")
+                        .build()
+                    loadUrl(debugUrl.toString())
                 }
             },
-            update = { webView -> if (webView.url != url) webView.loadUrl(url) }
+            update = { webView ->
+                val base = Uri.parse(url)
+                val current = Uri.parse(webView.url ?: "")
+                if (current.host != base.host || current.path != base.path) {
+                    val debugUrl = base.buildUpon()
+                        .appendQueryParameter("logging", "debug")
+                        .appendQueryParameter("reconnect", "1")
+                        .appendQueryParameter("reconnect_delay", "2000")
+                        .build()
+                    webView.loadUrl(debugUrl.toString())
+                }
+            }
         )
+        if (failed || diagnostic.contains("websocket", true) || diagnostic.contains("connect", true) ||
+            diagnostic.contains("HTTP ", true) || diagnostic.contains("failed", true)) {
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Color(0xEE111A2B)).padding(12.dp)
+            ) {
+                Text("Diagnostik koneksi Xvm", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(diagnostic.take(700), color = Color(0xFFFFC4C8), fontSize = 11.sp, lineHeight = 15.sp)
+                if (lastConsole.isNotBlank() && lastConsole != diagnostic) {
+                    Text(lastConsole.take(500), color = Color(0xFFB8C7E8), fontSize = 10.sp, lineHeight = 14.sp)
+                }
+            }
+        }
         IconButton(
             onClick = onBack,
             modifier = Modifier.align(Alignment.TopStart).padding(8.dp).background(Color(0x88000000), CircleShape)
