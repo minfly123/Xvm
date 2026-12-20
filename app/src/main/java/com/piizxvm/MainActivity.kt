@@ -617,12 +617,26 @@ private fun RemoteDesktopViewer(url: String, onBack: () -> Unit) {
                             return true
                         }
                     }
+                    var sentToDesktopAfterLogin = false
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView, address: String, favicon: android.graphics.Bitmap?) {
                             failed = false
                             diagnostic = "Membuka halaman desktop…"
                         }
                         override fun onPageFinished(view: WebView, address: String) {
+                            val current = Uri.parse(address)
+                            val onGitHub = current.host == "github.com" || current.host == "www.github.com"
+                            val stillAuthenticating = current.path?.startsWith("/login") == true ||
+                                current.path?.startsWith("/sessions") == true ||
+                                current.path?.contains("two-factor") == true
+                            if (onGitHub && !stillAuthenticating && !sentToDesktopAfterLogin) {
+                                // GitHub sometimes lands on the account dashboard instead of return_to.
+                                // Once the authenticated account page is reached, continue to the private port.
+                                sentToDesktopAfterLogin = true
+                                view.post { view.loadUrl(returnUrl) }
+                                diagnostic = "Login GitHub berhasil. Membuka desktop…"
+                                return
+                            }
                             diagnostic = if (address.contains(".app.github.dev")) {
                                 "Halaman noVNC terbuka. Menunggu koneksi WebSocket ke VNC…"
                             } else {
