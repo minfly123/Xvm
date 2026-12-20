@@ -203,6 +203,34 @@ internal object GitHubAuth {
         requestJson("https://api.github.com/user/codespaces/$codespaceName", "DELETE", null, token = token)
     }
 
+    suspend fun probeNoVnc(url: String, cookie: String? = null): String = withContext(Dispatchers.IO) {
+        val target = URL(url)
+        val connection = (target.openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10000
+            readTimeout = 10000
+            instanceFollowRedirects = false
+            setRequestProperty("Accept", "text/html")
+            if (!cookie.isNullOrBlank()) setRequestProperty("Cookie", cookie)
+        }
+        try {
+            val code = connection.responseCode
+            if (code in 300..399) {
+                throw IllegalStateException("Port desktop mengalihkan ke halaman login (HTTP $code). Buka sesi GitHub di browser lalu coba lagi.")
+            }
+            if (code !in 200..299) {
+                throw IllegalStateException("Halaman noVNC belum merespons normal (HTTP $code).")
+            }
+            val html = connection.inputStream.bufferedReader().use { it.readText() }
+            if (!html.contains("noVNC", ignoreCase = true)) {
+                throw IllegalStateException("Alamat merespons, tetapi halaman noVNC tidak ditemukan.")
+            }
+            "HTTP $code · halaman noVNC terdeteksi"
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     suspend fun codespacePortUrl(token: String, codespaceName: String, port: Int = 6080): String = withContext(Dispatchers.IO) {
         require(codespaceName.matches(Regex("[a-zA-Z0-9-]+"))) { "Nama Codespace tidak valid. Buat ulang sesi Xvm." }
         // GitHub Codespaces forwarded-port URLs use the predictable
