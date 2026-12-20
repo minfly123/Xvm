@@ -174,14 +174,14 @@ private fun XvmApp() {
                                         GitHubAuth.startCodespace(token, codeName)
                                     }
                                     var attempts = 0
-                                    while (!state.equals("Available", true) && attempts < 30) {
+                                    while (!state.equals("Available", true) && attempts < 90) {
                                         delay(4000)
                                         state = GitHubAuth.codespaceState(token, codeName)
                                         attempts++
-                                        autoConnectMessage = "2/3 · Status Codespace: $state (percobaan $attempts/30)"
+                                        autoConnectMessage = "2/3 · Status Codespace: $state (percobaan $attempts/90)"
                                     }
                                     if (!state.equals("Available", true)) {
-                                        throw IllegalStateException("Codespace belum aktif (status: $state). Pemeriksaan dihentikan setelah 2 menit.")
+                                        throw IllegalStateException("Codespace belum aktif (status: $state). Pemeriksaan dihentikan setelah 6 menit.")
                                     }
                                     readiness = listOf(true, true, false)
                                     autoConnectMessage = "3/3 · Menguji halaman noVNC melalui alamat desktop…"
