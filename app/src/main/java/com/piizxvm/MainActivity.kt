@@ -67,6 +67,7 @@ private fun XvmApp() {
     var githubUser by remember { mutableStateOf(prefs.getString("github_user", null)) }
     var deviceCode by remember { mutableStateOf<DeviceCode?>(null) }
     var authBusy by remember { mutableStateOf(false) }
+    var createBusy by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
@@ -139,9 +140,24 @@ private fun XvmApp() {
         AddSessionDialog(
             onDismiss = { showAdd = false },
             onCreate = { platform, name ->
-                val next = sessions + VmSession(System.currentTimeMillis(), name, platform)
-                persist(next)
                 showAdd = false
+                val token = TokenVault.access(context)
+                if (token.isNullOrBlank()) {
+                    statusMessage = "Login GitHub terlebih dahulu."
+                } else if (!createBusy) {
+                    createBusy = true
+                    statusMessage = "Sedang membuat Linux Codespace…"
+                    scope.launch {
+                        runCatching { GitHubAuth.createLinuxCodespace(token, name.ifBlank { "Xvm Linux" }) }
+                            .onSuccess { created ->
+                                val newSession = VmSession(System.currentTimeMillis(), name.ifBlank { "Linux Desktop" }, Platform.LINUX, created.name, created.webUrl)
+                                persist(sessions + newSession)
+                                statusMessage = "Linux Codespace berhasil dibuat."
+                            }
+                            .onFailure { statusMessage = "Gagal membuat Codespace: ${it.message}" }
+                        createBusy = false
+                    }
+                }
             }
         )
     }
@@ -219,7 +235,7 @@ private fun HomePage(
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("Cloud connection", color = White, fontWeight = FontWeight.SemiBold)
-                Text("Backend belum dikonfigurasi", color = Muted, fontSize = 12.sp)
+                Text(if (githubUser == null) "Login GitHub untuk menghubungkan" else "GitHub Codespaces · Linux", color = Muted, fontSize = 12.sp)
             }
             Box(Modifier.size(8.dp).background(Color(0xFFFFC15C), CircleShape))
         }
@@ -363,7 +379,7 @@ private fun RemotePlaceholder(
             Icon(Icons.Default.DesktopWindows, contentDescription = null, tint = Accent, modifier = Modifier.size(48.dp))
             Spacer(Modifier.height(12.dp))
             Text("Hubungkan desktop Linux", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("Jalankan Codespace Xvm, lalu masukkan alamat port noVNC dari tab Ports.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            Text("Codespace Linux milik akun GitHub kamu. Buka Codespace, lalu ambil URL port 6080 dari tab Ports.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
             Spacer(Modifier.height(18.dp))
             OutlinedTextField(
                 value = desktopUrl,
@@ -401,16 +417,17 @@ private fun RemotePlaceholder(
             Spacer(Modifier.height(10.dp))
             OutlinedButton(
                 onClick = {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/codespaces/new?repo=minfly123%2FXvm")))
+                    val target = session?.webUrl?.takeIf { it.startsWith("https://") } ?: "https://github.com/codespaces"
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.Cloud, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Buat / buka Codespace")
+                Text("Buka Codespace")
             }
             Spacer(Modifier.height(16.dp))
-            Text("Port 6080 harus aktif dan tetap Private. Browser akan meminta login GitHub. Jangan ubah port menjadi Public dan jangan masukkan token GitHub di aplikasi.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+            Text("Di halaman Codespace, tunggu desktop siap. Pada tab Ports, buka port 6080 dengan visibilitas Private, lalu salin URL HTTPS-nya ke kolom di atas. Jangan ubah menjadi Public.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
             Spacer(Modifier.weight(1f))
             Text("Xvm Linux desktop · GitHub Codespaces", color = Muted, fontSize = 11.sp)
         }
@@ -482,7 +499,7 @@ private fun loadSessions(raw: String): List<VmSession> = runCatching {
         for (i in 0 until arr.length()) {
             val obj = arr.getJSONObject(i)
             val platform = Platform.valueOf(obj.optString("platform", "ANDROID"))
-            add(VmSession(obj.optLong("id"), obj.optString("name"), platform))
+            add(VmSession(obj.optLong("id"), obj.optString("name"), platform, obj.optString("codespaceName"), obj.optString("webUrl")))
         }
     }
 }.getOrDefault(emptyList())
@@ -490,7 +507,7 @@ private fun loadSessions(raw: String): List<VmSession> = runCatching {
 private fun saveSessions(sessions: List<VmSession>): String {
     val arr = JSONArray()
     sessions.forEach {
-        arr.put(JSONObject().put("id", it.id).put("name", it.name).put("platform", it.platform.name))
+        arr.put(JSONObject().put("id", it.id).put("name", it.name).put("platform", it.platform.name).put("codespaceName", it.codespaceName).put("webUrl", it.webUrl))
     }
     return arr.toString()
 }
