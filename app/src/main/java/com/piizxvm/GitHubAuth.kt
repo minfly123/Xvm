@@ -194,7 +194,7 @@ internal object GitHubAuth {
         // GitHub Codespaces forwarded-port URLs use the predictable
         // https://CODESPACE-NAME-PORT.app.github.dev hostname.
         // The devcontainer declares forwardPorts so GitHub forwards 6080 automatically.
-        "https://$codespaceName-$port.app.github.dev"
+        "https://$codespaceName-$port.app.github.dev/vnc.html?autoconnect=true&resize=scale"
     }
 
     private fun requestJson(
