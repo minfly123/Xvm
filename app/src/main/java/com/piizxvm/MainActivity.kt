@@ -309,33 +309,79 @@ private fun AddSessionDialog(onDismiss: () -> Unit, onCreate: (Platform, String)
 }
 
 @Composable
-private fun RemotePlaceholder(session: VmSession?, onBack: () -> Unit, onMenu: () -> Unit) {
+private fun RemotePlaceholder(
+    session: VmSession?,
+    desktopUrl: String,
+    onUrlChange: (String) -> Unit,
+    onBack: () -> Unit,
+    onMenu: () -> Unit
+) {
+    val context = LocalContext.current
+    var error by remember { mutableStateOf("") }
     Box(Modifier.fillMaxSize().background(Bg)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(20.dp)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = White) }
                 Column(Modifier.weight(1f)) {
                     Text(session?.name ?: "Remote session", color = White, fontWeight = FontWeight.Bold)
                     Text(session?.platform?.label ?: "", color = Muted, fontSize = 12.sp)
                 }
-                IconButton(onClick = onMenu) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "Menu sesi", tint = White)
-                }
+                IconButton(onClick = onMenu) { Icon(Icons.Default.MoreVert, contentDescription = "Menu sesi", tint = White) }
             }
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.CloudOff, contentDescription = null, tint = Accent, modifier = Modifier.size(58.dp))
-                    Spacer(Modifier.height(18.dp))
-                    Text("Belum terhubung ke VM", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        "Profil sesi sudah dibuat di perangkat ini. Server VM dan streaming desktop belum tersedia.",
-                        color = Muted, fontSize = 13.sp, lineHeight = 20.sp
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    OutlinedButton(onClick = onBack) { Text("Kembali ke workspace") }
-                }
+            Spacer(Modifier.height(22.dp))
+            Icon(Icons.Default.DesktopWindows, contentDescription = null, tint = Accent, modifier = Modifier.size(48.dp))
+            Spacer(Modifier.height(12.dp))
+            Text("Hubungkan desktop Linux", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text("Jalankan Codespace Xvm, lalu masukkan alamat port noVNC dari tab Ports.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+            Spacer(Modifier.height(18.dp))
+            OutlinedTextField(
+                value = desktopUrl,
+                onValueChange = { onUrlChange(it); error = "" },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("URL desktop Codespaces") },
+                placeholder = { Text("https://NAMA-6080.app.github.dev") },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = White, unfocusedTextColor = White,
+                    focusedBorderColor = Accent, unfocusedBorderColor = Muted,
+                    focusedLabelColor = Accent, unfocusedLabelColor = Muted
+                )
+            )
+            if (error.isNotBlank()) Text(error, color = Danger, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = {
+                    val uri = runCatching { Uri.parse(desktopUrl.trim()) }.getOrNull()
+                    val host = uri?.host.orEmpty()
+                    if (uri?.scheme != "https" || !host.endsWith(".app.github.dev")) {
+                        error = "Masukkan URL HTTPS Codespaces yang berakhiran .app.github.dev."
+                    } else {
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+                            .onFailure { error = "Browser tidak dapat dibuka." }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent)
+            ) {
+                Icon(Icons.Default.OpenInBrowser, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Buka layar desktop")
             }
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/codespaces/new?repo=minfly123%2FXvm")))
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.Cloud, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Buat / buka Codespace")
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Port 6080 harus aktif dan tetap Private. Browser akan meminta login GitHub. Jangan ubah port menjadi Public dan jangan masukkan token GitHub di aplikasi.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+            Spacer(Modifier.weight(1f))
+            Text("Xvm Linux desktop · GitHub Codespaces", color = Muted, fontSize = 11.sp)
         }
         Surface(
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 3.dp).size(42.dp).clickable(onClick = onMenu),
