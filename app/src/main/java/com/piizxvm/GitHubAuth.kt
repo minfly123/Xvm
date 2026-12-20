@@ -151,35 +151,11 @@ internal object GitHubAuth {
     }
 
     suspend fun codespacePortUrl(token: String, codespaceName: String, port: Int = 6080): String = withContext(Dispatchers.IO) {
-        val address = "https://api.github.com/user/codespaces/$codespaceName/ports"
-        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 15000
-            readTimeout = 20000
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-            setRequestProperty("Authorization", "Bearer $token")
-        }
-        try {
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) {
-                val message = runCatching { JSONObject(raw).optString("message") }.getOrNull().orEmpty()
-                throw IllegalStateException(message.ifBlank { "GitHub tidak dapat membaca port Codespace (HTTP $code)." })
-            }
-            val ports = org.json.JSONArray(raw)
-            for (index in 0 until ports.length()) {
-                val item = ports.optJSONObject(index) ?: continue
-                if (item.optInt(" port", -1) == port || item.optInt("port", -1) == port) {
-                    val url = item.optString("url")
-                    if (url.startsWith("https://") && url.contains(".app.github.dev")) return@withContext url
-                }
-            }
-            throw IllegalStateException("Port 6080 belum tersedia. Tunggu desktop selesai menyala, lalu coba lagi.")
-        } finally {
-            connection.disconnect()
-        }
+        require(codespaceName.matches(Regex("[a-zA-Z0-9-]+"))) { "Nama Codespace tidak valid. Buat ulang sesi Xvm." }
+        // GitHub Codespaces forwarded-port URLs use the predictable
+        // https://CODESPACE-NAME-PORT.app.github.dev hostname.
+        // The devcontainer declares forwardPorts so GitHub forwards 6080 automatically.
+        "https://$codespaceName-$port.app.github.dev"
     }
 
     private fun requestJson(
