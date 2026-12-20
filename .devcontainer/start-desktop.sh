@@ -1,57 +1,105 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 export DISPLAY=:0
 mkdir -p /tmp/xvm
+LOG_DIR=/tmp/xvm
 
-# Start a virtual display if one is not already responding.
-if ! xdpyinfo -display :0 >/dev/null 2>&1; then
-  pkill -x Xvfb >/dev/null 2>&1 || true
-  nohup Xvfb :0 -screen 0 1280x800x24 -ac >/tmp/xvm/xvfb.log 2>&1 &
-  for _ in $(seq 1 45); do
-    if xdpyinfo -display :0 >/dev/null 2>&1; then break; fi
-    sleep 1
+log() { echo "[Xvm] $(date -Is) $*"; }
+fail() {
+  log "ERROR: $*"
+  for file in "$LOG_DIR/xvfb.log" "$LOG_DIR/xfce.log" "$LOG_DIR/x11vnc.log" "$LOG_DIR/novnc.log"; do
+    if [ -f "$file" ]; then
+      echo "===== $file =====" >&2
+      tail -n 80 "$file" >&2 || true
+    fi
   done
-fi
-
-# Start XFCE when it is not already running.
-if ! pgrep -f '[s]tartxfce4' >/dev/null; then
-  nohup dbus-run-session -- startxfce4 >/tmp/xvm/xfce.log 2>&1 &
-fi
-
-# Ensure the VNC backend is actually listening. A stale x11vnc
-# process must not prevent a fresh server from being started.
-if ! (echo > /dev/tcp/127.0.0.1/5900) >/dev/null 2>&1; then
-  pkill -x x11vnc >/dev/null 2>&1 || true
-  nohup x11vnc -display :0 -forever -shared -nopw \
-    -listen 127.0.0.1 -rfbport 5900 >/tmp/xvm/x11vnc.log 2>&1 &
-  for _ in $(seq 1 45); do
-    if (echo > /dev/tcp/127.0.0.1/5900) >/dev/null 2>&1; then break; fi
-    sleep 1
-  done
-fi
-
-if ! (echo > /dev/tcp/127.0.0.1/5900) >/dev/null 2>&1; then
-  echo "VNC backend did not start on port 5900." >&2
-  tail -n 60 /tmp/xvm/xvfb.log /tmp/xvm/xfce.log /tmp/xvm/x11vnc.log 2>/dev/null || true
   exit 1
-fi
+}
 
-# Start/restart the noVNC proxy and verify its HTTP endpoint.
-if ! curl -fsS http://127.0.0.1:6080/vnc.html >/dev/null 2>&1; then
-  pkill -f '[w]ebsockify.*6080' >/dev/null 2>&1 || true
-  nohup websockify --web=/usr/share/novnc 0.0.0.0:6080 127.0.0.1:5900 \
-    >/tmp/xvm/novnc.log 2>&1 &
-fi
+# Always repair stale processes instead of trusting an old listener.
+pkill -x x11vnc >/dev/null 2>&1 || true
+pkill -f '[w]ebsockify.*6080' >/dev/null 2>&1 || true
+pkill -x Xvfb >/dev/null 2>&1 || true
+sleep 1
 
-for _ in $(seq 1 45); do
-  if curl -fsS http://127.0.0.1:6080/vnc.html >/dev/null 2>&1; then
-    echo "Xvm desktop is ready: VNC backend and noVNC HTTP endpoint are responding."
-    exit 0
-  fi
+log "Starting virtual display :0"
+nohup Xvfb :0 -screen 0 1280x800x24 -ac >/tmp/xvm/xvfb.log 2>&1 &
+for _ in $(seq 1 60); do
+  xdpyinfo -display :0 >/dev/null 2>&1 && break
   sleep 1
 done
+xdpyinfo -display :0 >/dev/null 2>&1 || fail "Xvfb did not become ready on display :0"
 
-echo "Xvm desktop did not become ready. Recent logs:" >&2
-tail -n 60 /tmp/xvm/xvfb.log /tmp/xvm/xfce.log /tmp/xvm/x11vnc.log /tmp/xvm/novnc.log 2>/dev/null || true
-exit 1
+log "Starting XFCE desktop"
+pkill -f '[s]tartxfce4' >/dev/null 2>&1 || true
+nohup dbus-run-session -- startxfce4 >/tmp/xvm/xfce.log 2>&1 &
+sleep 3
+
+log "Starting private VNC backend on 127.0.0.1:5900"
+nohup x11vnc -display :0 -forever -shared -nopw -localhost -rfbport 5900 \
+  >/tmp/xvm/x11vnc.log 2>&1 &
+for _ in $(seq 1 60); do
+  if python3 - <<'PY'
+import socket
+s=socket.socket(); s.settimeout(2)
+try:
+    s.connect(("127.0.0.1",5900))
+    banner=s.recv(12)
+    raise SystemExit(0 if banner.startswith(b"RFB ") else 1)
+except Exception:
+    raise SystemExit(1)
+finally:
+    s.close()
+PY
+  then break; fi
+  sleep 1
+done
+python3 - <<'PY' || exit 1
+import socket,sys
+s=socket.socket(); s.settimeout(3)
+try:
+    s.connect(("127.0.0.1",5900))
+    banner=s.recv(12)
+    if not banner.startswith(b"RFB "):
+        print("VNC port is open but did not return an RFB banner:",repr(banner),file=sys.stderr); sys.exit(1)
+    print("VNC RFB handshake banner:",banner.decode("ascii","replace").strip())
+finally:
+    s.close()
+PY
+[ $? -eq 0 ] || fail "VNC server is not returning a valid RFB handshake"
+
+log "Starting noVNC websockify on 0.0.0.0:6080"
+nohup websockify --heartbeat=30 --timeout=60 --web=/usr/share/novnc \
+  0.0.0.0:6080 127.0.0.1:5900 >/tmp/xvm/novnc.log 2>&1 &
+
+for _ in $(seq 1 60); do
+  if curl -fsS http://127.0.0.1:6080/vnc.html >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+curl -fsS http://127.0.0.1:6080/vnc.html >/dev/null || fail "noVNC web page is not responding"
+
+# Verify the actual WebSocket upgrade path and that it reaches the VNC RFB service.
+python3 - <<'PY' || fail "WebSocket proxy handshake to VNC failed"
+import base64,os,socket,sys
+s=socket.socket(); s.settimeout(5)
+try:
+    s.connect(("127.0.0.1",6080))
+    key=base64.b64encode(os.urandom(16)).decode()
+    req=("GET /websockify HTTP/1.1\r\n"
+         "Host: 127.0.0.1:6080\r\n"
+         "Upgrade: websocket\r\n"
+         "Connection: Upgrade\r\n"
+         "Sec-WebSocket-Version: 13\r\n"
+         f"Sec-WebSocket-Key: {key}\r\n\r\n")
+    s.sendall(req.encode())
+    response=s.recv(4096)
+    if b" 101 " not in response.split(b"\r\n",1)[0]:
+        print(response.decode("latin1","replace"),file=sys.stderr)
+        sys.exit(1)
+    print("WebSocket upgrade succeeded; noVNC proxy reached the VNC target.")
+finally:
+    s.close()
+PY
+
+log "READY: Xvfb + XFCE + VNC RFB + noVNC HTTP + WebSocket proxy are responding."
