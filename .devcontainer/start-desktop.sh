@@ -24,7 +24,7 @@ pkill -x Xvfb >/dev/null 2>&1 || true
 sleep 1
 
 log "Starting virtual display :0"
-nohup Xvfb :0 -screen 0 1280x800x24 -ac >/tmp/xvm/xvfb.log 2>&1 &
+nohup setsid -f Xvfb :0 -screen 0 1280x800x24 -ac </dev/null >/tmp/xvm/xvfb.log 2>&1 &
 for _ in $(seq 1 60); do
   xdpyinfo -display :0 >/dev/null 2>&1 && break
   sleep 1
@@ -33,7 +33,7 @@ xdpyinfo -display :0 >/dev/null 2>&1 || fail "Xvfb did not become ready on displ
 
 log "Starting XFCE desktop"
 pkill -f '[s]tartxfce4' >/dev/null 2>&1 || true
-nohup dbus-run-session -- startxfce4 >/tmp/xvm/xfce.log 2>&1 &
+nohup setsid -f dbus-run-session -- startxfce4 </dev/null >/tmp/xvm/xfce.log 2>&1 &
 sleep 3
 
 log "Starting private VNC backend on 127.0.0.1:5900"
