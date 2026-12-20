@@ -189,6 +189,20 @@ internal object GitHubAuth {
         )
     }
 
+    suspend fun codespaceState(token: String, codespaceName: String): String = withContext(Dispatchers.IO) {
+        val json = requestJson("https://api.github.com/user/codespaces/$codespaceName", "GET", null, token = token)
+        json.optString("state", "Unknown")
+    }
+
+    suspend fun startCodespace(token: String, codespaceName: String) = withContext(Dispatchers.IO) {
+        requestJson("https://api.github.com/user/codespaces/$codespaceName/start", "POST", JSONObject(), token = token)
+    }
+
+    suspend fun deleteCodespace(token: String, codespaceName: String) = withContext(Dispatchers.IO) {
+        require(codespaceName.matches(Regex("[a-zA-Z0-9-]+"))) { "Nama Codespace tidak valid." }
+        requestJson("https://api.github.com/user/codespaces/$codespaceName", "DELETE", null, token = token)
+    }
+
     suspend fun codespacePortUrl(token: String, codespaceName: String, port: Int = 6080): String = withContext(Dispatchers.IO) {
         require(codespaceName.matches(Regex("[a-zA-Z0-9-]+"))) { "Nama Codespace tidak valid. Buat ulang sesi Xvm." }
         // GitHub Codespaces forwarded-port URLs use the predictable
