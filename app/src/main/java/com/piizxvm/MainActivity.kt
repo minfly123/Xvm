@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlinx.coroutines.launch
 
 private val Bg = Color(0xFF080D18)
 private val SurfaceColor = Color(0xFF111A2B)
@@ -44,7 +45,7 @@ private enum class Platform(val label: String, val detail: String, val symbol: S
     ANDROID("Android Emulator", "Virtual Android device", "◉")
 }
 
-private data class VmSession(val id: Long, val name: String, val platform: Platform)
+private data class VmSession(val id: Long, val name: String, val platform: Platform, val codespaceName: String = "", val webUrl: String = "")
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,6 +64,11 @@ private fun XvmApp() {
     var active by remember { mutableStateOf<VmSession?>(null) }
     var showSessionMenu by remember { mutableStateOf(false) }
     var desktopUrl by remember(active?.id) { mutableStateOf(active?.let { prefs.getString("desktop_${it.id}", "") } ?: "") }
+    var githubUser by remember { mutableStateOf(prefs.getString("github_user", null)) }
+    var deviceCode by remember { mutableStateOf<DeviceCode?>(null) }
+    var authBusy by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
 
     DisposableEffect(page, active?.id) {
         val activity = context as? Activity
@@ -103,6 +109,12 @@ private fun XvmApp() {
                 )
                 else -> HomePage(
                     sessions = sessions,
+                    githubUser = githubUser,
+                    statusMessage = statusMessage,
+                    onLogin = { if (!authBusy) scope.launch { authBusy = true; runCatching { GitHubAuth.requestDeviceCode() }.onSuccess { deviceCode = it }.onFailure { statusMessage = it.message ?: "Login gagal" }; authBusy = false } },
+                    onOpenLogin = { deviceCode?.let { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it.verificationUri))) } } },
+                    onConfirmLogin = { val code = deviceCode; if (code != null && !authBusy) scope.launch { authBusy = true; statusMessage = "Menunggu persetujuan GitHub…"; runCatching { val pair = GitHubAuth.pollForToken(code); val identity = GitHubAuth.identity(pair.first); TokenVault.save(context, pair.first, pair.second); identity }.onSuccess { githubUser = it.login; prefs.edit().putString("github_user", it.login).apply(); deviceCode = null; statusMessage = "Login berhasil: @${it.login}" }.onFailure { statusMessage = it.message ?: "Login gagal"; deviceCode = null }; authBusy = false } },
+                    onLogout = { TokenVault.clear(context); prefs.edit().remove("github_user").apply(); githubUser = null; statusMessage = "GitHub terputus." },
                     onAdd = { showAdd = true },
                     onAbout = { page = "about" },
                     onOpen = {
@@ -112,6 +124,15 @@ private fun XvmApp() {
                 )
             }
         }
+    }
+
+    if (deviceCode != null) {
+        AlertDialog(onDismissRequest = { if (!authBusy) deviceCode = null }, containerColor = Surface2,
+            title = { Text("Login GitHub", color = White, fontWeight = FontWeight.Bold) },
+            text = { Column { Text("Buka halaman GitHub dan masukkan kode ini:", color = Muted); Text(deviceCode!!.userCode, color = White, fontSize = 26.sp, fontWeight = FontWeight.Bold); Text(statusMessage, color = Muted, fontSize = 12.sp) } },
+            confirmButton = { TextButton(onClick = { val url = deviceCode?.verificationUri; if (url != null) context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))); if (!authBusy) { val code = deviceCode; if (code != null) scope.launch { authBusy = true; statusMessage = "Menunggu persetujuan…"; runCatching { val pair = GitHubAuth.pollForToken(code); val identity = GitHubAuth.identity(pair.first); TokenVault.save(context, pair.first, pair.second); identity }.onSuccess { githubUser = it.login; prefs.edit().putString("github_user", it.login).apply(); deviceCode = null; statusMessage = "Login berhasil." }.onFailure { statusMessage = it.message ?: "Login gagal"; deviceCode = null }; authBusy = false } } }) { Text(if (authBusy) "Menunggu…" else "Saya sudah mengizinkan", color = Accent) } },
+            dismissButton = { TextButton(onClick = { if (!authBusy) deviceCode = null }) { Text("Tutup", color = Muted) } }
+        )
     }
 
     if (showAdd) {
@@ -149,6 +170,12 @@ private fun XvmApp() {
 @Composable
 private fun HomePage(
     sessions: List<VmSession>,
+    githubUser: String?,
+    statusMessage: String,
+    onLogin: () -> Unit,
+    onOpenLogin: () -> Unit,
+    onConfirmLogin: () -> Unit,
+    onLogout: () -> Unit,
     onAdd: () -> Unit,
     onAbout: () -> Unit,
     onOpen: (VmSession) -> Unit
@@ -176,6 +203,10 @@ private fun HomePage(
             }
         }
 
+        Row(Modifier.fillMaxWidth().background(SurfaceColor, RoundedCornerShape(16.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text(if (githubUser == null) "GitHub belum terhubung" else "@$githubUser", color = White, fontWeight = FontWeight.SemiBold); Text(statusMessage.ifBlank { "Login untuk membuat Codespace milikmu." }, color = Muted, fontSize = 11.sp) }
+            if (githubUser == null) TextButton(onClick = onLogin) { Text("Login", color = Accent) } else TextButton(onClick = onLogout) { Text("Keluar", color = Danger) }
+        }
         Text("Workspace", color = White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text("Kelola lingkungan virtualmu.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 5.dp))
         Spacer(Modifier.height(22.dp))
@@ -260,7 +291,7 @@ private fun SessionCard(session: VmSession, onClick: () -> Unit) {
 
 @Composable
 private fun AddSessionDialog(onDismiss: () -> Unit, onCreate: (Platform, String) -> Unit) {
-    var selected by remember { mutableStateOf(Platform.ANDROID) }
+    var selected by remember { mutableStateOf(Platform.LINUX) }
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -268,9 +299,9 @@ private fun AddSessionDialog(onDismiss: () -> Unit, onCreate: (Platform, String)
         title = { Text("Tambah sesi", color = White, fontWeight = FontWeight.Bold) },
         text = {
             Column {
-                Text("Pilih platform", color = Muted, fontSize = 12.sp)
+                Text("Platform yang tersedia", color = Muted, fontSize = 12.sp)
                 Spacer(Modifier.height(10.dp))
-                Platform.values().forEach { platform ->
+                listOf(Platform.LINUX).forEach { platform ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                             .background(if (selected == platform) Color(0xFF26385A) else SurfaceColor, RoundedCornerShape(12.dp))
