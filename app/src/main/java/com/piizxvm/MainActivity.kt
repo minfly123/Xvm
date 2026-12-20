@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -235,10 +236,14 @@ private fun HomePage(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                modifier = Modifier.size(44.dp).background(Accent, RoundedCornerShape(14.dp)),
+                modifier = Modifier.size(44.dp).background(Surface2, RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Text("X", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
+                androidx.compose.foundation.Image(
+                    painter = painterResource(R.drawable.xvm_mark),
+                    contentDescription = "Logo Xvm",
+                    modifier = Modifier.size(35.dp)
+                )
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -475,8 +480,12 @@ private fun AboutPage(onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().padding(22.dp)) {
         IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = White) }
         Spacer(Modifier.height(28.dp))
-        Box(Modifier.size(76.dp).background(Accent, RoundedCornerShape(24.dp)), contentAlignment = Alignment.Center) {
-            Text("X", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Black)
+        Box(Modifier.size(76.dp).background(Surface2, RoundedCornerShape(24.dp)), contentAlignment = Alignment.Center) {
+            androidx.compose.foundation.Image(
+                painter = painterResource(R.drawable.xvm_mark),
+                contentDescription = "Logo Xvm",
+                modifier = Modifier.size(60.dp)
+            )
         }
         Spacer(Modifier.height(18.dp))
         Text("Xvm", color = White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
