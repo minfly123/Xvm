@@ -37,8 +37,8 @@ nohup setsid -f dbus-run-session -- startxfce4 </dev/null >/tmp/xvm/xfce.log 2>&
 sleep 3
 
 log "Starting private VNC backend on 127.0.0.1:5900"
-nohup x11vnc -display :0 -forever -shared -nopw -localhost -rfbport 5900 \
-  >/tmp/xvm/x11vnc.log 2>&1 &
+nohup setsid -f x11vnc -display :0 -forever -shared -nopw -localhost -rfbport 5900 \
+  </dev/null >/tmp/xvm/x11vnc.log 2>&1
 for _ in $(seq 1 60); do
   if python3 - <<'PY'
 import socket
@@ -70,8 +70,8 @@ PY
 [ $? -eq 0 ] || fail "VNC server is not returning a valid RFB handshake"
 
 log "Starting noVNC websockify on 0.0.0.0:6080"
-nohup websockify --heartbeat=30 --timeout=60 --web=/usr/share/novnc \
-  0.0.0.0:6080 127.0.0.1:5900 >/tmp/xvm/novnc.log 2>&1 &
+nohup setsid -f websockify --heartbeat=30 --timeout=60 --web=/usr/share/novnc \
+  0.0.0.0:6080 127.0.0.1:5900 </dev/null >/tmp/xvm/novnc.log 2>&1
 
 for _ in $(seq 1 60); do
   if curl -fsS http://127.0.0.1:6080/vnc.html >/dev/null 2>&1; then break; fi
