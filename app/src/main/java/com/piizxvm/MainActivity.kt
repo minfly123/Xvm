@@ -5,6 +5,10 @@ import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.net.Uri
 import android.content.Intent
+import android.view.View
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -74,10 +78,14 @@ private fun XvmApp() {
     DisposableEffect(page, active?.id) {
         val activity = context as? Activity
         val previousOrientation = activity?.requestedOrientation
-        if (page == "remote" && active?.platform != Platform.ANDROID) {
+        if (page == "viewer") {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        } else if (page == "remote") {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            @Suppress("DEPRECATION")
+            activity?.window?.decorView?.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        } else {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            @Suppress("DEPRECATION")
+            activity?.window?.decorView?.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         }
         onDispose {
             if (previousOrientation != null) activity?.requestedOrientation = previousOrientation
@@ -106,15 +114,15 @@ private fun XvmApp() {
                     desktopUrl = desktopUrl,
                     onUrlChange = { desktopUrl = it; active?.let { item -> prefs.edit().putString("desktop_${item.id}", it).apply() } },
                     onBack = { active = null; page = "home" },
-                    onMenu = { showSessionMenu = true }
+                    onMenu = { showSessionMenu = true },
+                    onConnect = { page = "viewer" }
                 )
+                "viewer" -> RemoteDesktopViewer(url = desktopUrl, onBack = { page = "remote" })
                 else -> HomePage(
                     sessions = sessions,
                     githubUser = githubUser,
                     statusMessage = statusMessage,
                     onLogin = { if (!authBusy) scope.launch { authBusy = true; runCatching { GitHubAuth.requestDeviceCode() }.onSuccess { deviceCode = it }.onFailure { statusMessage = it.message ?: "Login gagal" }; authBusy = false } },
-                    onOpenLogin = { deviceCode?.let { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it.verificationUri))) } } },
-                    onConfirmLogin = { val code = deviceCode; if (code != null && !authBusy) scope.launch { authBusy = true; statusMessage = "Menunggu persetujuan GitHub…"; runCatching { val pair = GitHubAuth.pollForToken(code); val identity = GitHubAuth.identity(pair.first); TokenVault.save(context, pair.first, pair.second); identity }.onSuccess { githubUser = it.login; prefs.edit().putString("github_user", it.login).apply(); deviceCode = null; statusMessage = "Login berhasil: @${it.login}" }.onFailure { statusMessage = it.message ?: "Login gagal"; deviceCode = null }; authBusy = false } },
                     onLogout = { TokenVault.clear(context); prefs.edit().remove("github_user").apply(); githubUser = null; statusMessage = "GitHub terputus." },
                     onAdd = { showAdd = true },
                     onAbout = { page = "about" },
@@ -361,7 +369,8 @@ private fun RemotePlaceholder(
     desktopUrl: String,
     onUrlChange: (String) -> Unit,
     onBack: () -> Unit,
-    onMenu: () -> Unit
+    onMenu: () -> Unit,
+    onConnect: () -> Unit
 ) {
     val context = LocalContext.current
     var error by remember { mutableStateOf("") }
@@ -403,8 +412,7 @@ private fun RemotePlaceholder(
                     if (uri?.scheme != "https" || !host.endsWith(".app.github.dev")) {
                         error = "Masukkan URL HTTPS Codespaces yang berakhiran .app.github.dev."
                     } else {
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
-                            .onFailure { error = "Browser tidak dapat dibuka." }
+                        onConnect()
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -412,7 +420,7 @@ private fun RemotePlaceholder(
             ) {
                 Icon(Icons.Default.OpenInBrowser, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Buka layar desktop")
+                Text("Hubungkan Desktop")
             }
             Spacer(Modifier.height(10.dp))
             OutlinedButton(
@@ -440,6 +448,30 @@ private fun RemotePlaceholder(
             Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.MoreVert, contentDescription = "Buka menu sesi", tint = Color.White)
             }
+        }
+    }
+}
+
+@Composable
+private fun RemoteDesktopViewer(url: String, onBack: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { context ->
+                WebView(context).apply {
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    webViewClient = WebViewClient()
+                    loadUrl(url)
+                }
+            },
+            update = { webView -> if (webView.url != url) webView.loadUrl(url) }
+        )
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier.align(Alignment.TopStart).padding(8.dp).background(Color(0x88000000), CircleShape)
+        ) {
+            Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = Color.White)
         }
     }
 }
