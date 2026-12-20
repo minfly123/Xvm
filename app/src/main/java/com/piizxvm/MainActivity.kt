@@ -1,0 +1,388 @@
+package com.piizxvm
+
+import android.content.pm.ActivityInfo
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val Bg = Color(0xFF080D18)
+private val Surface = Color(0xFF111A2B)
+private val Surface2 = Color(0xFF18243A)
+private val Accent = Color(0xFF6C8CFF)
+private val Muted = Color(0xFF91A0B8)
+private val White = Color(0xFFF4F7FF)
+private val Danger = Color(0xFFFF5D68)
+
+private enum class Platform(val label: String, val detail: String, val symbol: String) {
+    WINDOWS("Windows", "Desktop Microsoft", "▦"),
+    MACOS("macOS", "Desktop Apple", "⌘"),
+    LINUX("Linux", "Desktop Linux", "⌁"),
+    ANDROID("Android Emulator", "Virtual Android device", "◉")
+}
+
+private data class VmSession(val id: Long, val name: String, val platform: Platform)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { XvmApp() }
+    }
+}
+
+@Composable
+private fun XvmApp() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("xvm_sessions", 0) }
+    var sessions by remember { mutableStateOf(loadSessions(prefs.getString("items", "[]") ?: "[]")) }
+    var showAdd by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf("home") }
+    var active by remember { mutableStateOf<VmSession?>(null) }
+    var showSessionMenu by remember { mutableStateOf(false) }
+
+    fun persist(next: List<VmSession>) {
+        sessions = next
+        prefs.edit().putString("items", saveSessions(next)).apply()
+    }
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = Accent,
+            background = Bg,
+            surface = Surface,
+            onBackground = White,
+            onSurface = White
+        )
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = Bg) {
+            when (page) {
+                "about" -> AboutPage(onBack = { page = "home" })
+                "remote" -> RemotePlaceholder(
+                    session = active,
+                    onBack = { active = null; page = "home" },
+                    onMenu = { showSessionMenu = true }
+                )
+                else -> HomePage(
+                    sessions = sessions,
+                    onAdd = { showAdd = true },
+                    onAbout = { page = "about" },
+                    onOpen = {
+                        active = it
+                        page = "remote"
+                    }
+                )
+            }
+        }
+    }
+
+    if (showAdd) {
+        AddSessionDialog(
+            onDismiss = { showAdd = false },
+            onCreate = { platform, name ->
+                val next = sessions + VmSession(System.currentTimeMillis(), name, platform)
+                persist(next)
+                showAdd = false
+            }
+        )
+    }
+
+    if (showSessionMenu) {
+        AlertDialog(
+            onDismissRequest = { showSessionMenu = false },
+            containerColor = Surface2,
+            title = { Text("Menu sesi", color = White, fontWeight = FontWeight.Bold) },
+            text = { Text("Sesi ini masih berupa profil lokal. Koneksi server VM belum dikonfigurasi.", color = Muted) },
+            confirmButton = {
+                TextButton(onClick = {
+                    active?.let { item -> persist(sessions.filterNot { it.id == item.id }) }
+                    active = null
+                    page = "home"
+                    showSessionMenu = false
+                }) { Text("Hapus sesi", color = Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSessionMenu = false }) { Text("Tutup") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun HomePage(
+    sessions: List<VmSession>,
+    onAdd: () -> Unit,
+    onAbout: () -> Unit,
+    onOpen: (VmSession) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().background(Bg).statusBarsPadding().padding(horizontal = 22.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 26.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.size(44.dp).background(Accent, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("X", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Xvm", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text("YOUR VIRTUAL SPACE", color = Muted, fontSize = 9.sp, letterSpacing = 2.sp)
+            }
+            IconButton(onClick = onAbout) {
+                Icon(Icons.Default.Info, contentDescription = "About", tint = Muted)
+            }
+        }
+
+        Text("Workspace", color = White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+        Text("Kelola lingkungan virtualmu.", color = Muted, fontSize = 14.sp, modifier = Modifier.padding(top = 5.dp))
+        Spacer(Modifier.height(22.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(18.dp)).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.CloudQueue, contentDescription = null, tint = Accent, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Cloud connection", color = White, fontWeight = FontWeight.SemiBold)
+                Text("Backend belum dikonfigurasi", color = Muted, fontSize = 12.sp)
+            }
+            Box(Modifier.size(8.dp).background(Color(0xFFFFC15C), CircleShape))
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Sesi kamu", color = White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text("${sessions.size} sesi", color = Muted, fontSize = 12.sp)
+        }
+
+        if (sessions.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Box(Modifier.size(76.dp).background(Surface, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.DesktopWindows, contentDescription = null, tint = Muted, modifier = Modifier.size(34.dp))
+                }
+                Spacer(Modifier.height(16.dp))
+                Text("Belum ada sesi", color = White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("Buat sesi pertamamu untuk memulai.", color = Muted, fontSize = 13.sp)
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(11.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
+                items(sessions, key = { it.id }) { session ->
+                    SessionCard(session = session, onClick = { onOpen(session) })
+                }
+            }
+        }
+
+        Button(
+            onClick = onAdd,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp).height(54.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent)
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Tambah Sesi", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun SessionCard(session: VmSession, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().background(Surface, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(48.dp).background(Surface2, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+            Text(session.platform.symbol, color = Accent, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.width(13.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(session.name, color = White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(session.platform.label, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 3.dp))
+        }
+        Icon(Icons.Default.ChevronRight, contentDescription = "Buka", tint = Muted)
+    }
+}
+
+@Composable
+private fun AddSessionDialog(onDismiss: () -> Unit, onCreate: (Platform, String) -> Unit) {
+    var selected by remember { mutableStateOf(Platform.ANDROID) }
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Surface2,
+        title = { Text("Tambah sesi", color = White, fontWeight = FontWeight.Bold) },
+        text = {
+            Column {
+                Text("Pilih platform", color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(10.dp))
+                Platform.values().forEach { platform ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                            .background(if (selected == platform) Color(0xFF26385A) else Surface, RoundedCornerShape(12.dp))
+                            .clickable { selected = platform }.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(platform.symbol, color = Accent, fontSize = 20.sp, modifier = Modifier.width(34.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(platform.label, color = White, fontWeight = FontWeight.Medium)
+                            Text(platform.detail, color = Muted, fontSize = 11.sp)
+                        }
+                        RadioButton(selected == platform, onClick = { selected = platform }, colors = RadioButtonDefaults.colors(selectedColor = Accent))
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nama sesi (opsional)") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = White, unfocusedTextColor = White,
+                        focusedBorderColor = Accent, unfocusedBorderColor = Muted,
+                        focusedLabelColor = Accent, unfocusedLabelColor = Muted
+                    )
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onCreate(selected, name.ifBlank { selected.label }) }) {
+                Text("Buat sesi", color = Accent, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal", color = Muted) } }
+    )
+}
+
+@Composable
+private fun RemotePlaceholder(session: VmSession?, onBack: () -> Unit, onMenu: () -> Unit) {
+    Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().padding(20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = White) }
+            Column(Modifier.weight(1f)) {
+                Text(session?.name ?: "Remote session", color = White, fontWeight = FontWeight.Bold)
+                Text(session?.platform?.label ?: "", color = Muted, fontSize = 12.sp)
+            }
+            IconButton(onClick = onMenu) {
+                Icon(Icons.Default.MoreVert, contentDescription = "Menu sesi", tint = White)
+            }
+        }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Default.CloudOff, contentDescription = null, tint = Accent, modifier = Modifier.size(58.dp))
+                Spacer(Modifier.height(18.dp))
+                Text("Belum terhubung ke VM", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Profil sesi sudah dibuat di perangkat ini. Server VM dan streaming desktop belum tersedia.",
+                    color = Muted, fontSize = 13.sp, lineHeight = 20.sp
+                )
+                Spacer(Modifier.height(18.dp))
+                OutlinedButton(onClick = onBack) { Text("Kembali ke workspace") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutPage(onBack: () -> Unit) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().padding(22.dp)) {
+        IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = White) }
+        Spacer(Modifier.height(28.dp))
+        Box(Modifier.size(76.dp).background(Accent, RoundedCornerShape(24.dp)), contentAlignment = Alignment.Center) {
+            Text("X", color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Black)
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("Xvm", color = White, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+        Text("Version 1.2.1", color = Muted, fontSize = 13.sp)
+        Spacer(Modifier.height(24.dp))
+        InfoRow("Developer", "piiZx")
+        InfoRow("Platform", "Android")
+        InfoRow("Status", "Early development")
+        Spacer(Modifier.height(20.dp))
+        Text("Tentang aplikasi", color = White, fontWeight = FontWeight.Bold)
+        Text(
+            "Xvm adalah aplikasi pengelola sesi lingkungan virtual. Aplikasi ini gratis digunakan saat ini. Kebijakan harga dapat berubah sesuai kebijakan developer.",
+            color = Muted, fontSize = 13.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 8.dp)
+        )
+        Spacer(Modifier.height(18.dp))
+        Text(
+            "Dilarang memodifikasi, mendistribusikan ulang, atau menggunakan bagian aplikasi ini tanpa izin developer.",
+            color = Muted, fontSize = 12.sp, lineHeight = 18.sp
+        )
+        Spacer(Modifier.weight(1f))
+        Button(
+            onClick = { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://wa.me/6285129853168"))) },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = Surface2)
+        ) { Icon(Icons.Default.BugReport, contentDescription = null); Spacer(Modifier.width(8.dp)); Text("Laporkan Bug") }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://whatsapp.com/channel/0029VbDlzlq2phHNpX6Suo24"))) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Icon(Icons.Default.Campaign, contentDescription = null); Spacer(Modifier.width(8.dp)); Text("Join Channel") }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = Muted, fontSize = 13.sp)
+        Text(value, color = White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+private fun loadSessions(raw: String): List<VmSession> = runCatching {
+    val arr = JSONArray(raw)
+    buildList {
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            val platform = Platform.valueOf(obj.optString("platform", "ANDROID"))
+            add(VmSession(obj.optLong("id"), obj.optString("name"), platform))
+        }
+    }
+}.getOrDefault(emptyList())
+
+private fun saveSessions(sessions: List<VmSession>): String {
+    val arr = JSONArray()
+    sessions.forEach {
+        arr.put(JSONObject().put("id", it.id).put("name", it.name).put("platform", it.platform.name))
+    }
+    return arr.toString()
+}
