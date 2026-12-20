@@ -163,8 +163,7 @@ private fun XvmApp() {
                                     .onSuccess { found ->
                                         desktopUrl = found
                                         active?.let { item -> prefs.edit().putString("desktop_" + item.id, found).apply() }
-                                        autoConnectMessage = "Desktop ditemukan. Menghubungkan…"
-                                        page = "viewer"
+                                        autoConnectMessage = "Alamat desktop ditemukan. Periksa kesiapan Codespace, lalu tekan Hubungkan Desktop untuk masuk."
                                     }
                                     .onFailure { autoConnectMessage = it.message ?: "Gagal menemukan desktop." }
                                 autoConnectBusy = false
