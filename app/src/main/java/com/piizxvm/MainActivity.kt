@@ -315,52 +315,60 @@ private fun SessionCard(session: VmSession, onClick: () -> Unit) {
 
 @Composable
 private fun AddSessionDialog(onDismiss: () -> Unit, onCreate: (Platform, String) -> Unit) {
-    var selected by remember { mutableStateOf(Platform.LINUX) }
     var name by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Surface2,
-        title = { Text("Tambah sesi", color = White, fontWeight = FontWeight.Bold) },
+        title = { Text("Buat Linux Desktop", color = White, fontWeight = FontWeight.Bold) },
         text = {
             Column {
-                Text("Platform yang tersedia", color = Muted, fontSize = 12.sp)
+                Text("Xvm akan membuat komputer Linux di akun GitHub kamu.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+                Spacer(Modifier.height(12.dp))
+                GuideStep("1", "Buat sesi", "Tekan tombol Buat Linux Desktop di bawah.")
+                GuideStep("2", "Tunggu proses", "Pembuatan Codespace bisa memerlukan beberapa menit.")
+                GuideStep("3", "Hubungkan", "Setelah sesi muncul, buka sesi dan ikuti panduan untuk membuka desktop.")
                 Spacer(Modifier.height(10.dp))
-                listOf(Platform.LINUX).forEach { platform ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                            .background(if (selected == platform) Color(0xFF26385A) else SurfaceColor, RoundedCornerShape(12.dp))
-                            .clickable { selected = platform }.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(platform.symbol, color = Accent, fontSize = 20.sp, modifier = Modifier.width(34.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(platform.label, color = White, fontWeight = FontWeight.Medium)
-                            Text(platform.detail, color = Muted, fontSize = 11.sp)
-                        }
-                        RadioButton(selected == platform, onClick = { selected = platform }, colors = RadioButtonDefaults.colors(selectedColor = Accent))
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Nama sesi (opsional)") },
+                    placeholder = { Text("Linux Desktop") },
                     singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = White, unfocusedTextColor = White,
                         focusedBorderColor = Accent, unfocusedBorderColor = Muted,
                         focusedLabelColor = Accent, unfocusedLabelColor = Muted
                     )
                 )
+                Text("Catatan: sesi memakai kuota GitHub Codespaces milik akunmu.", color = Muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 8.dp))
             }
         },
         confirmButton = {
-            TextButton(onClick = { onCreate(selected, name.ifBlank { selected.label }) }) {
-                Text("Buat sesi", color = Accent, fontWeight = FontWeight.Bold)
+            TextButton(onClick = { onCreate(Platform.LINUX, name.ifBlank { "Linux Desktop" }) }) {
+                Text("Buat Linux Desktop", color = Accent, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal", color = Muted) } }
     )
+}
+
+@Composable
+private fun GuideStep(number: String, title: String, detail: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 5.dp)
+            .background(SurfaceColor, RoundedCornerShape(13.dp)).padding(12.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(Modifier.size(28.dp).background(Accent, CircleShape), contentAlignment = Alignment.Center) {
+            Text(number, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column {
+            Text(title, color = White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(detail, color = Muted, fontSize = 11.sp, lineHeight = 16.sp)
+        }
+    }
 }
 
 @Composable
@@ -374,81 +382,72 @@ private fun RemotePlaceholder(
 ) {
     val context = LocalContext.current
     var error by remember { mutableStateOf("") }
-    Box(Modifier.fillMaxSize().background(Bg)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = White) }
-                Column(Modifier.weight(1f)) {
-                    Text(session?.name ?: "Remote session", color = White, fontWeight = FontWeight.Bold)
-                    Text(session?.platform?.label ?: "", color = Muted, fontSize = 12.sp)
-                }
-                IconButton(onClick = onMenu) { Icon(Icons.Default.MoreVert, contentDescription = "Menu sesi", tint = White) }
+    Column(
+        Modifier.fillMaxSize().background(Bg).statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = White) }
+            Column(Modifier.weight(1f)) {
+                Text(session?.name ?: "Linux Desktop", color = White, fontWeight = FontWeight.Bold)
+                Text("Pengaturan koneksi", color = Muted, fontSize = 12.sp)
             }
-            Spacer(Modifier.height(22.dp))
-            Icon(Icons.Default.DesktopWindows, contentDescription = null, tint = Accent, modifier = Modifier.size(48.dp))
-            Spacer(Modifier.height(12.dp))
-            Text("Hubungkan desktop Linux", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("Codespace Linux milik akun GitHub kamu. Buka Codespace, lalu ambil URL port 6080 dari tab Ports.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
-            Spacer(Modifier.height(18.dp))
-            OutlinedTextField(
-                value = desktopUrl,
-                onValueChange = { onUrlChange(it); error = "" },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("URL desktop Codespaces") },
-                placeholder = { Text("https://NAMA-6080.app.github.dev") },
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = White, unfocusedTextColor = White,
-                    focusedBorderColor = Accent, unfocusedBorderColor = Muted,
-                    focusedLabelColor = Accent, unfocusedLabelColor = Muted
-                )
-            )
-            if (error.isNotBlank()) Text(error, color = Danger, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = {
-                    val uri = runCatching { Uri.parse(desktopUrl.trim()) }.getOrNull()
-                    val host = uri?.host.orEmpty()
-                    if (uri?.scheme != "https" || !host.endsWith(".app.github.dev")) {
-                        error = "Masukkan URL HTTPS Codespaces yang berakhiran .app.github.dev."
-                    } else {
-                        onConnect()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Accent)
-            ) {
-                Icon(Icons.Default.OpenInBrowser, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Hubungkan Desktop")
-            }
-            Spacer(Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = {
-                    val target = session?.webUrl?.takeIf { it.startsWith("https://") } ?: "https://github.com/codespaces"
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.Cloud, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Buka Codespace")
-            }
-            Spacer(Modifier.height(16.dp))
-            Text("Di halaman Codespace, tunggu desktop siap. Pada tab Ports, buka port 6080 dengan visibilitas Private, lalu salin URL HTTPS-nya ke kolom di atas. Jangan ubah menjadi Public.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
-            Spacer(Modifier.weight(1f))
-            Text("Xvm Linux desktop · GitHub Codespaces", color = Muted, fontSize = 11.sp)
+            IconButton(onClick = onMenu) { Icon(Icons.Default.MoreVert, contentDescription = "Menu sesi", tint = White) }
         }
-        Surface(
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 3.dp).size(42.dp).clickable(onClick = onMenu),
-            shape = CircleShape,
-            color = Danger,
-            shadowElevation = 8.dp
+        Spacer(Modifier.height(12.dp))
+        Text("Hubungkan desktop", color = White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        Text("Ikuti langkah berikut. Halaman ini tetap portrait agar mudah digunakan.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        Spacer(Modifier.height(12.dp))
+        GuideStep("1", "Buka Codespace", "Tekan tombol di bawah. Tunggu sampai Codespace selesai disiapkan.")
+        GuideStep("2", "Buka tab Ports", "Cari port 6080 dengan nama Xvm Linux Desktop. Pastikan statusnya Private.")
+        GuideStep("3", "Salin alamat", "Salin alamat HTTPS port 6080, lalu tempel ke kolom ini.")
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(
+            onClick = {
+                val target = session?.webUrl?.takeIf { it.startsWith("https://") } ?: "https://github.com/codespaces"
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+            },
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.MoreVert, contentDescription = "Buka menu sesi", tint = Color.White)
-            }
+            Icon(Icons.Default.Cloud, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Buka halaman Codespace")
         }
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = desktopUrl,
+            onValueChange = { onUrlChange(it); error = "" },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Tempel URL desktop di sini") },
+            placeholder = { Text("https://....app.github.dev") },
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = White, unfocusedTextColor = White,
+                focusedBorderColor = Accent, unfocusedBorderColor = Muted,
+                focusedLabelColor = Accent, unfocusedLabelColor = Muted
+            )
+        )
+        if (error.isNotBlank()) Text(error, color = Danger, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(12.dp))
+        Button(
+            onClick = {
+                val uri = runCatching { Uri.parse(desktopUrl.trim()) }.getOrNull()
+                val host = uri?.host.orEmpty()
+                if (uri?.scheme != "https" || !host.endsWith(".app.github.dev")) {
+                    error = "URL belum benar. Salin URL HTTPS dari port 6080 di tab Ports."
+                } else {
+                    onConnect()
+                }
+            },
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = Accent),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Icon(Icons.Default.DesktopWindows, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Hubungkan Desktop", fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Penting: biarkan port tetap Private. Jangan ubah menjadi Public.", color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
     }
 }
 
@@ -461,6 +460,7 @@ private fun RemoteDesktopViewer(url: String, onBack: () -> Unit) {
                 WebView(context).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.loadsImagesAutomatically = true
                     webViewClient = WebViewClient()
                     loadUrl(url)
                 }
