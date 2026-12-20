@@ -1,5 +1,6 @@
 package com.piizxvm
 
+import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -59,6 +60,19 @@ private fun XvmApp() {
     var page by remember { mutableStateOf("home") }
     var active by remember { mutableStateOf<VmSession?>(null) }
     var showSessionMenu by remember { mutableStateOf(false) }
+
+    DisposableEffect(page, active?.id) {
+        val activity = context as? Activity
+        val previousOrientation = activity?.requestedOrientation
+        if (page == "remote" && active?.platform != Platform.ANDROID) {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        } else if (page == "remote") {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        onDispose {
+            if (previousOrientation != null) activity?.requestedOrientation = previousOrientation
+        }
+    }
 
     fun persist(next: List<VmSession>) {
         sessions = next
@@ -291,29 +305,41 @@ private fun AddSessionDialog(onDismiss: () -> Unit, onCreate: (Platform, String)
 
 @Composable
 private fun RemotePlaceholder(session: VmSession?, onBack: () -> Unit, onMenu: () -> Unit) {
-    Column(Modifier.fillMaxSize().background(Bg).statusBarsPadding().padding(20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = White) }
-            Column(Modifier.weight(1f)) {
-                Text(session?.name ?: "Remote session", color = White, fontWeight = FontWeight.Bold)
-                Text(session?.platform?.label ?: "", color = Muted, fontSize = 12.sp)
+    Box(Modifier.fillMaxSize().background(Bg)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Kembali", tint = White) }
+                Column(Modifier.weight(1f)) {
+                    Text(session?.name ?: "Remote session", color = White, fontWeight = FontWeight.Bold)
+                    Text(session?.platform?.label ?: "", color = Muted, fontSize = 12.sp)
+                }
+                IconButton(onClick = onMenu) {
+                    Icon(Icons.Default.MoreVert, contentDescription = "Menu sesi", tint = White)
+                }
             }
-            IconButton(onClick = onMenu) {
-                Icon(Icons.Default.MoreVert, contentDescription = "Menu sesi", tint = White)
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Default.CloudOff, contentDescription = null, tint = Accent, modifier = Modifier.size(58.dp))
+                    Spacer(Modifier.height(18.dp))
+                    Text("Belum terhubung ke VM", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Profil sesi sudah dibuat di perangkat ini. Server VM dan streaming desktop belum tersedia.",
+                        color = Muted, fontSize = 13.sp, lineHeight = 20.sp
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    OutlinedButton(onClick = onBack) { Text("Kembali ke workspace") }
+                }
             }
         }
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.CloudOff, contentDescription = null, tint = Accent, modifier = Modifier.size(58.dp))
-                Spacer(Modifier.height(18.dp))
-                Text("Belum terhubung ke VM", color = White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "Profil sesi sudah dibuat di perangkat ini. Server VM dan streaming desktop belum tersedia.",
-                    color = Muted, fontSize = 13.sp, lineHeight = 20.sp
-                )
-                Spacer(Modifier.height(18.dp))
-                OutlinedButton(onClick = onBack) { Text("Kembali ke workspace") }
+        Surface(
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 3.dp).size(42.dp).clickable(onClick = onMenu),
+            shape = CircleShape,
+            color = Danger,
+            shadowElevation = 8.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.MoreVert, contentDescription = "Buka menu sesi", tint = Color.White)
             }
         }
     }
