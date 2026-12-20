@@ -184,14 +184,18 @@ private fun XvmApp() {
                                         throw IllegalStateException("Codespace belum aktif (status: $state). Pemeriksaan dihentikan setelah 6 menit.")
                                     }
                                     readiness = listOf(true, true, false)
-                                    autoConnectMessage = "3/3 · Menguji halaman noVNC melalui alamat desktop…"
+                                    autoConnectMessage = "3/3 · Menyiapkan alamat desktop…"
                                     val found = GitHubAuth.codespacePortUrl(token, codeName)
-                                    val cookie = CookieManager.getInstance().getCookie(found)
-                                    val probe = GitHubAuth.probeNoVnc(found, cookie)
+                                    require(found.startsWith("https://") && found.contains(".app.github.dev/")) {
+                                        "Alamat desktop GitHub tidak valid."
+                                    }
                                     desktopUrl = found
                                     active?.let { item -> prefs.edit().putString("desktop_" + item.id, found).apply() }
+                                    // A direct HTTP probe cannot reuse the authenticated WebView session.
+                                    // Keep the port Private and let the WebView perform GitHub sign-in
+                                    // and the actual noVNC request in the same cookie context.
                                     readiness = listOf(true, true, true)
-                                    autoConnectMessage = "Siap diperiksa: GitHub aktif · Codespace aktif · $probe. Tekan Hubungkan Desktop untuk mencoba koneksi VNC."
+                                    autoConnectMessage = "Alamat desktop siap. Tekan Hubungkan Desktop; jika GitHub meminta login, selesaikan sekali di halaman yang terbuka."
                                 } catch (error: Exception) {
                                     readiness = readiness.mapIndexed { index, value -> if (index == 2) false else value }
                                     autoConnectMessage = "Pemeriksaan berhenti: " + (error.message ?: "Kesalahan tidak diketahui.")
@@ -547,7 +551,7 @@ private fun RemotePlaceholder(
         Column(Modifier.fillMaxWidth().background(SurfaceColor, RoundedCornerShape(14.dp)).padding(12.dp)) {
             Text("Pemeriksaan langsung", color = White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Spacer(Modifier.height(6.dp))
-            listOf("Akses API GitHub terverifikasi", "Codespace berstatus aktif", "Halaman noVNC berhasil diakses").forEachIndexed { index, label ->
+            listOf("Akses API GitHub terverifikasi", "Codespace berstatus aktif", "Alamat desktop berhasil disiapkan").forEachIndexed { index, label ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 2.dp)) {
                     Checkbox(
                         checked = readiness.getOrElse(index) { false },
@@ -560,7 +564,7 @@ private fun RemotePlaceholder(
                     Text(if (readiness.getOrElse(index) { false }) "Siap" else "Menunggu", color = if (readiness.getOrElse(index) { false }) Color(0xFF38C98A) else Muted, fontSize = 10.sp)
                 }
             }
-            Text("Centang ketiga hanya muncul setelah halaman noVNC benar-benar merespons. Koneksi VNC tetap dikonfirmasi oleh viewer.", color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
+            Text("Centang ketiga berarti alamat desktop siap. Akses port Private dan koneksi VNC akan diverifikasi langsung di viewer agar sesi login GitHub bisa digunakan.", color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
         }
         Spacer(Modifier.height(12.dp))
         Button(
@@ -590,6 +594,8 @@ private fun RemoteDesktopViewer(url: String, onBack: () -> Unit) {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.loadsImagesAutomatically = true
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     webViewClient = WebViewClient()
                     loadUrl(url)
                 }
