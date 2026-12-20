@@ -148,7 +148,38 @@ private fun XvmApp() {
                     sessions = sessions,
                     githubUser = githubUser,
                     statusMessage = statusMessage,
-                    onLogin = { if (!authBusy) scope.launch { authBusy = true; runCatching { GitHubAuth.requestDeviceCode() }.onSuccess { deviceCode = it }.onFailure { statusMessage = it.message ?: "Login gagal" }; authBusy = false } },
+                    onLogin = {
+                        if (!authBusy) scope.launch {
+                            authBusy = true
+                            statusMessage = "Menyiapkan kode login…"
+                            runCatching { GitHubAuth.requestDeviceCode() }
+                                .onSuccess { code ->
+                                    deviceCode = code
+                                    statusMessage = "Menunggu persetujuan GitHub otomatis…"
+                                    scope.launch {
+                                        runCatching {
+                                            val pair = GitHubAuth.pollForToken(code)
+                                            val identity = GitHubAuth.identity(pair.first)
+                                            TokenVault.save(context, pair.first, pair.second)
+                                            identity
+                                        }.onSuccess {
+                                            githubUser = it.login
+                                            prefs.edit().putString("github_user", it.login).apply()
+                                            deviceCode = null
+                                            statusMessage = "Login berhasil."
+                                        }.onFailure {
+                                            statusMessage = it.message ?: "Login gagal. Silakan mulai lagi."
+                                            deviceCode = null
+                                        }
+                                        authBusy = false
+                                    }
+                                }
+                                .onFailure {
+                                    statusMessage = it.message ?: "Login gagal"
+                                    authBusy = false
+                                }
+                        }
+                    },
                     onLogout = { TokenVault.clear(context); prefs.edit().remove("github_user").apply(); githubUser = null; statusMessage = "GitHub terputus." },
                     onAdd = { showAdd = true },
                     onAbout = { page = "about" },
@@ -164,8 +195,13 @@ private fun XvmApp() {
     if (deviceCode != null) {
         AlertDialog(onDismissRequest = { if (!authBusy) deviceCode = null }, containerColor = Surface2,
             title = { Text("Login GitHub", color = White, fontWeight = FontWeight.Bold) },
-            text = { Column { Text("Buka halaman GitHub dan masukkan kode ini:", color = Muted); Text(deviceCode!!.userCode, color = White, fontSize = 26.sp, fontWeight = FontWeight.Bold); Text(statusMessage, color = Muted, fontSize = 12.sp) } },
-            confirmButton = { TextButton(onClick = { val url = deviceCode?.verificationUri; if (url != null) context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))); if (!authBusy) { val code = deviceCode; if (code != null) scope.launch { authBusy = true; statusMessage = "Menunggu persetujuan…"; runCatching { val pair = GitHubAuth.pollForToken(code); val identity = GitHubAuth.identity(pair.first); TokenVault.save(context, pair.first, pair.second); identity }.onSuccess { githubUser = it.login; prefs.edit().putString("github_user", it.login).apply(); deviceCode = null; statusMessage = "Login berhasil." }.onFailure { statusMessage = it.message ?: "Login gagal"; deviceCode = null }; authBusy = false } } }) { Text(if (authBusy) "Menunggu…" else "Saya sudah mengizinkan", color = Accent) } },
+            text = { Column { Text("Masukkan kode ini di halaman GitHub. Xvm sedang menunggu persetujuan secara otomatis:", color = Muted); Text(deviceCode!!.userCode, color = White, fontSize = 26.sp, fontWeight = FontWeight.Bold); Text(statusMessage, color = Muted, fontSize = 12.sp); Text("Kode berlaku sekitar " + (deviceCode!!.expiresIn / 60) + " menit. Kembali ke Xvm setelah menyetujui.", color = Muted, fontSize = 11.sp) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    val url = deviceCode?.verificationUri
+                    if (url != null) context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                }) { Text("Buka GitHub", color = Accent) }
+            },
             dismissButton = { TextButton(onClick = { if (!authBusy) deviceCode = null }) { Text("Tutup", color = Muted) } }
         )
     }
