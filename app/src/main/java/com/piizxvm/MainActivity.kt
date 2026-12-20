@@ -121,8 +121,10 @@ private fun XvmApp() {
         val previousOrientation = activity?.requestedOrientation
         if (page == "viewer") {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            // Keep Android system bars available so users can switch to Gmail
+            // for GitHub verification without force-closing Xvm or losing WebView state.
             @Suppress("DEPRECATION")
-            activity?.window?.decorView?.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            activity?.window?.decorView?.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         } else {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             @Suppress("DEPRECATION")
