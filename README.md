@@ -19,6 +19,19 @@ This repository now includes a Codespaces development container that starts an X
 
 The Linux desktop runs inside a GitHub Codespaces VM. Codespaces usage and storage are subject to the account's included quota, billing settings, and inactivity timeout. It is not an always-on free VM.
 
+
+## Connecting from the Android app
+
+The Xvm remote-session screen can save a Codespaces forwarded URL per session and open it in the device browser. After the Codespace is running:
+
+1. Open the **Ports** tab in Codespaces.
+2. Find port **6080** labeled **Xvm Linux Desktop**.
+3. Copy its forwarded HTTPS address (the host ends in `.app.github.dev`).
+4. In Xvm, open the Linux session, paste that address, and tap **Buka layar desktop**.
+5. Sign in to GitHub in the browser if asked.
+
+Keep the port **Private**. Do not paste GitHub access tokens into Xvm, and do not make the desktop port public. Private forwarded ports require GitHub authentication. See [GitHub's port-forwarding guide](https://docs.github.com/en/codespaces/developing-in-a-codespace/forwarding-ports-in-your-codespace).
+
 ## Important limitations
 - The Codespaces Linux desktop is a first working remote-desktop prototype; it is not yet connected end-to-end to the Android Xvm app.
 - Android Emulator streaming, Windows, and macOS sessions are not implemented by this prototype.
