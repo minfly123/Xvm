@@ -23,7 +23,8 @@ internal data class DeviceCode(
     val userCode: String,
     val verificationUri: String,
     val interval: Int,
-    val expiresIn: Int
+    val expiresIn: Int,
+    val createdAtMillis: Long = System.currentTimeMillis()
 )
 
 internal data class GitHubIdentity(val login: String, val name: String?)
@@ -33,6 +34,7 @@ internal object TokenVault {
     private const val PREFS = "xvm_secure_auth"
     private const val TOKEN = "access"
     private const val REFRESH = "refresh"
+    private const val PENDING_DEVICE = "pending_device"
 
     private fun key(): SecretKey {
         val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -67,6 +69,37 @@ internal object TokenVault {
         return String(cipher.doFinal(encrypted), Charsets.UTF_8)
     }
 
+    fun savePending(context: Context, code: DeviceCode) {
+        val json = JSONObject()
+            .put("deviceCode", code.deviceCode)
+            .put("userCode", code.userCode)
+            .put("verificationUri", code.verificationUri)
+            .put("interval", code.interval)
+            .put("expiresIn", code.expiresIn)
+            .put("createdAtMillis", code.createdAtMillis)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(PENDING_DEVICE, encrypt(json.toString())).apply()
+    }
+
+    fun pending(context: Context): DeviceCode? = runCatching {
+        val encrypted = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(PENDING_DEVICE, null) ?: return null
+        val json = JSONObject(decrypt(encrypted))
+        DeviceCode(
+            deviceCode = json.getString("deviceCode"),
+            userCode = json.getString("userCode"),
+            verificationUri = json.getString("verificationUri"),
+            interval = json.getInt("interval"),
+            expiresIn = json.getInt("expiresIn"),
+            createdAtMillis = json.optLong("createdAtMillis", System.currentTimeMillis())
+        ).takeIf { System.currentTimeMillis() < it.createdAtMillis + it.expiresIn * 1000L }
+    }.getOrNull()
+
+    fun clearPending(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().remove(PENDING_DEVICE).apply()
+    }
+
     fun save(context: Context, access: String, refresh: String?) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs.edit().putString(TOKEN, encrypt(access))
@@ -98,12 +131,13 @@ internal object GitHubAuth {
             userCode = json.getString("user_code"),
             verificationUri = json.optString("verification_uri", "https://github.com/login/device"),
             interval = json.optInt("interval", 5),
-            expiresIn = json.optInt("expires_in", 900)
+            expiresIn = json.optInt("expires_in", 900),
+            createdAtMillis = System.currentTimeMillis()
         )
     }
 
     suspend fun pollForToken(code: DeviceCode): Pair<String, String?> = withContext(Dispatchers.IO) {
-        val deadline = System.currentTimeMillis() + code.expiresIn * 1000L
+        val deadline = code.createdAtMillis + code.expiresIn * 1000L
         var interval = code.interval.coerceAtLeast(5)
         while (System.currentTimeMillis() < deadline) {
             delay(interval * 1000L)
@@ -111,7 +145,12 @@ internal object GitHubAuth {
                 .put("client_id", GITHUB_CLIENT_ID)
                 .put("device_code", code.deviceCode)
                 .put("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
-            val response = requestJson("https://github.com/login/oauth/access_token", "POST", body, oauth = true)
+            val response = try {
+                requestJson("https://github.com/login/oauth/access_token", "POST", body, oauth = true)
+            } catch (error: java.io.IOException) {
+                delay(interval * 1000L)
+                continue
+            }
             val token = response.optString("access_token")
             if (token.isNotBlank()) {
                 return@withContext token to response.optString("refresh_token").takeIf { it.isNotBlank() }
